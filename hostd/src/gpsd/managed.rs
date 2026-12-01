@@ -367,7 +367,8 @@ async fn run_with_probe_timeout(
         }
         // Reap/stop before releasing the serial lease or starting another child.
         stop(&mut child).await;
-        source.disconnected("managed_child_exited");
+        // Cleanup is not evidence that the daemon exited on its own. Keep the
+        // selected termination origin while waiting to retry.
         let retry = tokio::time::sleep(Duration::from_secs(2));
         #[cfg(test)]
         let retry = async {
@@ -833,7 +834,11 @@ c.close();signal.pause()
                     .await
                     .unwrap();
             send_control(&mut child_control, "release_stream").await;
-            until(&source, "managed_child_exited", &fixture).await;
+            until(&source, "managed_connection_lost", &fixture).await;
+            assert_eq!(
+                source.health()["last_managed_termination"],
+                "managed_connection_lost"
+            );
             fixture.advance_retry().await;
             task.await.unwrap();
             assert_eq!(source.health()["state"], "managed_endpoint_busy");
@@ -858,10 +863,24 @@ c.close();signal.pause()
                 ..
             } = start_fixture(&fixture, 0).await.unwrap();
             assert_eq!(source.health()["state"], "fix");
+            let mut last_termination = serde_json::Value::Null;
             for attempt in 0..3 {
                 let mut child_control = fixture.child_control().await;
                 send_control(&mut child_control, "exit").await;
-                until(&source, "managed_child_exited", &fixture).await;
+                // EOF and process exit can become observable in either order.
+                // Wait for either actual trigger, not an imposed scheduler order.
+                let updates = source.0.lock().unwrap().updates.clone().unwrap();
+                while !matches!(
+                    source.health()["state"].as_str(),
+                    Some("managed_child_exited" | "managed_connection_lost")
+                ) {
+                    updates.notified().await;
+                }
+                last_termination = source.health()["state"].clone();
+                assert_eq!(
+                    source.health()["last_managed_termination"],
+                    last_termination
+                );
                 assert!(source.location().is_none());
                 assert!(source.health()["daemon"].is_null());
                 // The next child emits this explicit fixture generation time;
@@ -879,6 +898,10 @@ c.close();signal.pause()
             }
             task.await.unwrap();
             assert_eq!(source.health()["state"], "managed_restart_limit_reached");
+            assert_eq!(
+                source.health()["last_managed_termination"],
+                last_termination
+            );
             assert_eq!(
                 std::fs::read_to_string(fixture.root.join("args"))
                     .unwrap()

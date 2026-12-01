@@ -55,6 +55,7 @@ struct Tracker {
     protocol_ok: bool,
     daemon: Option<serde_json::Value>,
     protocol_failure: Option<serde_json::Value>,
+    last_managed_termination: Option<&'static str>,
     #[cfg(test)]
     clock: Option<(DateTime<Utc>, Instant)>,
     #[cfg(test)]
@@ -74,6 +75,7 @@ impl Source {
             protocol_ok: false,
             daemon: None,
             protocol_failure: None,
+            last_managed_termination: None,
             #[cfg(test)]
             clock: None,
             #[cfg(test)]
@@ -116,6 +118,7 @@ impl Source {
         };
         serde_json::json!({"source":"gpsd", "state":reason, "device":state.device,
             "daemon":state.daemon, "protocol_failure":state.protocol_failure,
+            "last_managed_termination":state.last_managed_termination,
             "max_age_seconds":MAX_AGE.as_secs(),
             "fix_time":state.fix.as_ref().map(|fix| fix.time.to_rfc3339()),
             "altitude_datum":"mean_sea_level",
@@ -144,6 +147,9 @@ impl Source {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.fix = None;
         state.reason = reason;
+        if matches!(reason, "managed_child_exited" | "managed_connection_lost") {
+            state.last_managed_termination = Some(reason);
+        }
         state.protocol_ok = false;
         state.daemon = None;
         // Keep device binding and last fix time across reconnect: never switch
@@ -608,6 +614,18 @@ pub(crate) mod tests {
             serde_json::json!({"class":"VERSION","proto_major":17}),
         );
         assert!(source.health()["protocol_failure"].is_null());
+    }
+
+    #[test]
+    fn managed_termination_origin_survives_retry_and_terminal_state() {
+        for reason in ["managed_child_exited", "managed_connection_lost"] {
+            let source = controlled_source(None);
+            source.disconnected(reason);
+            source.disconnected("managed_restarting");
+            source.disconnected("managed_restart_limit_reached");
+            assert_eq!(source.health()["last_managed_termination"], reason);
+            assert_eq!(source.health()["state"], "managed_restart_limit_reached");
+        }
     }
 
     #[test]
