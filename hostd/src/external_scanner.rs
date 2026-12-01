@@ -269,6 +269,7 @@ pub async fn scan_loop(
         TestHooks::default(),
     )
     .await
+    .map_err(|error| crate::health::ReceiverFailure::ExternalReceiver.wrap(error))
 }
 
 async fn scan_loop_with_timeouts(
@@ -1310,7 +1311,12 @@ exit 7
                 let mut task = tokio::spawn(scan_loop(fake.options(), tx, control.clone()));
                 status(&mut rx, "running", &mut task).await;
                 control.shutdown();
-                let error = task.await.unwrap().unwrap_err().to_string();
+                let error = task.await.unwrap().unwrap_err();
+                assert_eq!(
+                    crate::health::ReceiverFailure::from_error(&error),
+                    crate::health::ReceiverFailure::ExternalReceiver
+                );
+                let error = error.to_string();
                 assert!(error.contains("companion exited unsuccessfully"));
                 assert!(error.contains("reaped=true"));
                 let mut final_status = None;

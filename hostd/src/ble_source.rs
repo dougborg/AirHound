@@ -316,7 +316,7 @@ async fn require_capabilities(
                 && values.contains(&serde_json::json!("structured_errors_v1"))
         })
     {
-        return Err(io::Error::new(io::ErrorKind::Unsupported, "Sniffle helper lacks supervised recovery support; install a current managed helper bundle and review the saved setup helper path"));
+        return Err(crate::health::ReceiverFailure::HelperIncompatible.wrap(io::Error::new(io::ErrorKind::Unsupported, "Sniffle helper lacks supervised recovery support; install a current managed helper bundle and review the saved setup helper path")));
     }
     Ok(())
 }
@@ -671,6 +671,10 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(result.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(
+            crate::health::ReceiverFailure::from_error(&result),
+            crate::health::ReceiverFailure::HelperIncompatible
+        );
         assert!(result
             .to_string()
             .contains("review the saved setup helper path"));

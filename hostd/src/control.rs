@@ -1,5 +1,5 @@
 //! Per-session scanner state shared by commands and radio adapters.
-use crate::health::{Health, Phase, Scanner, Snapshot};
+use crate::health::{Health, Phase, ReceiverFailure, Scanner, Snapshot};
 use std::sync::{atomic::Ordering, Arc, Mutex};
 use tokio::sync::{mpsc, watch};
 
@@ -106,6 +106,9 @@ impl ScanControl {
     }
     /// Terminal lifecycle state wins over delayed backend status events.
     pub fn finish_receiver(&self, scanner: Scanner, failed: bool) {
+        self.finish_receiver_with_failure(scanner, failed.then_some(ReceiverFailure::Unknown));
+    }
+    pub fn finish_receiver_with_failure(&self, scanner: Scanner, failure: Option<ReceiverFailure>) {
         let mut finished = self.5.lock().unwrap_or_else(|e| e.into_inner());
         let mut snapshot = self.1.lock().unwrap_or_else(|e| e.into_inner());
         let health = match scanner {
@@ -113,10 +116,15 @@ impl ScanControl {
             Scanner::Ble => &mut snapshot.ble,
             Scanner::Wifi => &mut snapshot.wifi,
         };
-        if failed {
+        // A relay can fail after its source finished successfully. Promote that
+        // success to failure, but never replace a terminal failure with stale state.
+        if *finished && (failure.is_none() || health.state == Phase::Unavailable) {
+            return;
+        }
+        if let Some(failure) = failure {
             *health = Health {
                 state: Phase::Unavailable,
-                reason: "receiver_task_failed",
+                reason: failure.reason(),
             };
         } else if matches!(
             health.state,
@@ -273,6 +281,33 @@ pub async fn wait_running<T>(state: &mut watch::Receiver<State>, tx: &mpsc::Send
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    #[test]
+    fn typed_failure_survives_completion_and_delayed_status() {
+        for failure in [
+            ReceiverFailure::HelperIncompatible,
+            ReceiverFailure::SerialNoRecords,
+            ReceiverFailure::SerialTransport,
+            ReceiverFailure::ExternalReceiver,
+            ReceiverFailure::Unknown,
+        ] {
+            let root = ScanControl::new(true);
+            let child = root.fork_receiver("fixture".into(), serde_json::json!({}));
+            child.finish_receiver_with_failure(Scanner::Wifi, Some(failure));
+            child.set_health(Scanner::Wifi, Phase::Running, "late_running");
+            child.finish_receiver(Scanner::Wifi, true);
+            child.finish_receiver(Scanner::Wifi, false);
+            let health = root.health_message();
+            assert_eq!(
+                health["receivers"][0]["scanners"]["wifi"]["state"],
+                "unavailable"
+            );
+            assert_eq!(
+                health["receivers"][0]["scanners"]["wifi"]["reason"],
+                failure.reason()
+            );
+        }
+    }
+
     #[test]
     fn children_share_commands_but_keep_independent_health() {
         let root = ScanControl::new(true);
