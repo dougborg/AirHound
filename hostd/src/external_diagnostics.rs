@@ -18,6 +18,35 @@ pub struct Failure {
     mcu_command: Option<u8>,
     mcu_sequence: Option<u8>,
     mcu: Option<Exchange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    calibration: Option<Calibration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retune: Option<Retune>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Calibration {
+    phase: CalibrationPhase,
+    operation: CalibrationOperation,
+    channel: u8,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CalibrationPhase {
+    Initialize,
+    Retune,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CalibrationOperation {
+    Resistance,
+    Vco,
+    RxDcOffset,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Retune {
+    previous_channel: u8,
+    requested_channel: u8,
+    previous_epoch: u64,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,6 +122,26 @@ impl Diagnostics {
                 || failure.mcu_sequence.is_some_and(|s| s >= 16)
             {
                 return None;
+            }
+            if let Some(calibration) = &failure.calibration {
+                if failure.mcu_command != Some(31)
+                    || !crate::external_wifi::supported_receive_channel(calibration.channel)
+                    || (calibration.phase == CalibrationPhase::Retune
+                        && calibration.operation == CalibrationOperation::Resistance)
+                {
+                    return None;
+                }
+            }
+            if let Some(retune) = &failure.retune {
+                if !crate::external_wifi::supported_receive_channel(retune.previous_channel)
+                    || !crate::external_wifi::supported_receive_channel(retune.requested_channel)
+                    || failure.calibration.as_ref().is_some_and(|calibration| {
+                        calibration.phase != CalibrationPhase::Retune
+                            || calibration.channel != retune.requested_channel
+                    })
+                {
+                    return None;
+                }
             }
             if let Some(m) = &failure.mcu {
                 if m.command >= 128
@@ -175,6 +224,63 @@ mod tests {
         value["padding"] = serde_json::json!("x".repeat(MAX_BYTES));
         assert!(Diagnostics::parse(&value).is_none());
     }
+    #[test]
+    fn calibration_context_is_optional_bounded_and_consistent_with_the_exchange() {
+        let sample: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/external-calibration-diagnostics-v1.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(Diagnostics::parse(&sample).unwrap()).unwrap(),
+            sample
+        );
+        for (pointer, invalid) in [
+            (
+                "/last_failure/calibration/operation",
+                serde_json::json!("opaque command bytes"),
+            ),
+            (
+                "/last_failure/calibration/operation",
+                serde_json::json!("resistance"),
+            ),
+            (
+                "/last_failure/calibration/phase",
+                serde_json::json!("initialize"),
+            ),
+            ("/last_failure/calibration/channel", serde_json::json!(6)),
+            (
+                "/last_failure/retune/requested_channel",
+                serde_json::json!(0),
+            ),
+            (
+                "/last_failure/retune/previous_channel",
+                serde_json::json!(255),
+            ),
+            ("/last_failure/retune/previous_epoch", serde_json::json!(-1)),
+        ] {
+            let mut value = sample.clone();
+            *value.pointer_mut(pointer).unwrap() = invalid;
+            assert!(Diagnostics::parse(&value).is_none(), "{pointer}");
+        }
+        let mut value = sample.clone();
+        value["last_failure"]["mcu_command"] = serde_json::json!(12);
+        value["last_failure"]["mcu"]["command"] = serde_json::json!(12);
+        assert!(Diagnostics::parse(&value).is_none());
+        let mut value = sample.clone();
+        value["last_failure"]["retune"]["previous_epoch"] = serde_json::json!(u64::MAX);
+        value["last_cleanup_failure"] = value["last_failure"].clone();
+        assert!(serde_json::to_vec(&value).unwrap().len() <= MAX_BYTES);
+        assert!(Diagnostics::parse(&value).is_some());
+        let mut value = sample;
+        value["last_failure"]
+            .as_object_mut()
+            .unwrap()
+            .remove("retune");
+        value["last_failure"]["calibration"]["phase"] = serde_json::json!("initialize");
+        value["last_failure"]["calibration"]["operation"] = serde_json::json!("resistance");
+        assert!(Diagnostics::parse(&value).is_some());
+    }
+
     #[test]
     fn missing_optional_metadata_is_compatible_and_malformed_evidence_is_explicit() {
         let mut snapshot = Snapshot::default();

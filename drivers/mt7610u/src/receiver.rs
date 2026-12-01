@@ -106,6 +106,39 @@ mod tests {
         transport::{McuExchangeEvidence, McuTimeout},
     };
     #[test]
+    fn initialization_calibration_failure_names_the_exact_suboperation() {
+        use crate::radio::{CalibrationFailure, CalibrationOperation, CalibrationPhase};
+        for (id, operation) in [
+            (1, CalibrationOperation::Resistance),
+            (12, CalibrationOperation::Vco),
+            (2, CalibrationOperation::RxDcOffset),
+        ] {
+            let endpoint = Endpoint::default();
+            endpoint.0.lock().unwrap().suppress_calibration_reply = Some(id);
+            let bytes = image();
+            let mut firmware = Firmware::parse(&bytes).unwrap();
+            firmware.sha256 = crate::firmware::REFERENCE_SHA256.into();
+            let mut device = endpoint.device();
+            let error = prepare(&mut device, &firmware, 11, &AtomicBool::new(false)).unwrap_err();
+            assert!(error.is::<McuTimeout>());
+            let context = error.downcast_ref::<CalibrationFailure>().unwrap();
+            assert_eq!(context.phase, CalibrationPhase::Initialize);
+            assert_eq!(context.operation, operation);
+            assert_eq!(context.channel, 11);
+            assert_eq!(
+                error.downcast_ref::<PreparationFailure>().unwrap().stage,
+                "initialize_channel"
+            );
+            assert_eq!(
+                error.downcast_ref::<McuExchangeEvidence>().unwrap().command,
+                31
+            );
+            shutdown(&mut device).unwrap();
+            assert_eq!(device.read32(0x1004).unwrap() & 0xc, 0);
+        }
+    }
+
+    #[test]
     fn preparation_context_retains_actual_first_command_failure() {
         for uploaded in [false, true] {
             let endpoint = Endpoint::default();
