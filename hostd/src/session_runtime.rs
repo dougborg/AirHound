@@ -651,6 +651,28 @@ mod tests;
 mod completion_failure_tests {
     use super::*;
     #[tokio::test]
+    async fn relay_panic_before_typed_source_completion_keeps_specific_cause() {
+        let control = ScanControl::new(true);
+        let (tx, _) = mpsc::channel(1);
+        let completion = Completion {
+            control: control.clone(),
+            scanner: Scanner::Wifi,
+            failure: Some(ReceiverFailure::SerialNoRecords),
+            _ingress: tx,
+        };
+        let task = tokio::spawn(async {
+            panic!("fixture relay panic");
+        });
+        let id = task.id();
+        let error = task.await.unwrap_err();
+        let mut owners =
+            TaskOwners::from([(id, ("fixture".into(), Scanner::Wifi, control.clone()))]);
+        assert!(task_result(Err(error), &mut owners).is_err());
+        assert_eq!(control.health().wifi.reason, "receiver_task_failed");
+        drop(completion);
+        assert_eq!(control.health().wifi.reason, "serial_no_valid_records");
+    }
+    #[tokio::test]
     async fn relay_panic_promotes_successful_completion_to_failure() {
         let control = ScanControl::new(true);
         control.set_health(Scanner::Wifi, Phase::Running, "fixture");
