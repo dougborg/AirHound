@@ -18,6 +18,12 @@ struct ReceiverHealth {
     assignment: serde_json::Value,
 }
 
+#[derive(Default)]
+struct TerminalResult {
+    finished: bool,
+    failure: Option<ReceiverFailure>,
+}
+
 #[derive(Clone)]
 pub struct ScanControl(
     watch::Sender<State>,
@@ -25,7 +31,7 @@ pub struct ScanControl(
     Arc<Mutex<Option<crate::receiver::Receiver>>>,
     Arc<Mutex<Option<crate::gpsd::Source>>>,
     Arc<Mutex<Vec<ReceiverHealth>>>,
-    Arc<Mutex<bool>>,
+    Arc<Mutex<TerminalResult>>,
 );
 
 impl ScanControl {
@@ -41,7 +47,7 @@ impl ScanControl {
             Arc::new(Mutex::new(None)),
             Arc::new(Mutex::new(None)),
             Arc::new(Mutex::new(Vec::new())),
-            Arc::new(Mutex::new(false)),
+            Arc::new(Mutex::new(TerminalResult::default())),
         )
     }
     /// Shares session pause/shutdown and location, but keeps receiver health isolated.
@@ -63,7 +69,7 @@ impl ScanControl {
             receiver,
             self.3.clone(),
             Arc::new(Mutex::new(Vec::new())),
-            Arc::new(Mutex::new(false)),
+            Arc::new(Mutex::new(TerminalResult::default())),
         )
     }
     pub fn set_location_source(&self, source: crate::gpsd::Source) {
@@ -93,7 +99,7 @@ impl ScanControl {
     }
     pub fn set_health(&self, scanner: Scanner, state: Phase, reason: &'static str) {
         let finished = self.5.lock().unwrap_or_else(|e| e.into_inner());
-        if *finished {
+        if finished.finished {
             return;
         }
         let mut snapshot = self.1.lock().unwrap_or_else(|e| e.into_inner());
@@ -116,10 +122,14 @@ impl ScanControl {
             Scanner::Ble => &mut snapshot.ble,
             Scanner::Wifi => &mut snapshot.wifi,
         };
-        // A relay can fail after its source finished successfully. Promote that
-        // success to failure, but never replace a terminal failure with stale state.
-        if *finished && (failure.is_none() || health.state == Phase::Unavailable) {
-            return;
+        // Source and relay completion can arrive in either order. Preserve an
+        // explicit result independently of the last adapter health snapshot.
+        if finished.finished {
+            let upgrades = matches!((finished.failure, failure), (None, Some(_)))
+                || matches!((finished.failure, failure), (Some(ReceiverFailure::Unknown), Some(next)) if next != ReceiverFailure::Unknown);
+            if !upgrades {
+                return;
+            }
         }
         if let Some(failure) = failure {
             *health = Health {
@@ -135,7 +145,8 @@ impl ScanControl {
                 reason: "receiver_finished",
             };
         }
-        *finished = true;
+        finished.finished = true;
+        finished.failure = failure;
     }
     pub fn set_receiver(&self, receiver: crate::receiver::Receiver) {
         *self.2.lock().unwrap_or_else(|e| e.into_inner()) = Some(receiver);
@@ -281,6 +292,36 @@ pub async fn wait_running<T>(state: &mut watch::Receiver<State>, tx: &mpsc::Send
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    #[test]
+    fn terminal_result_does_not_infer_failure_from_adapter_phase() {
+        let control = ScanControl::new(true);
+        control.set_health(
+            Scanner::Wifi,
+            Phase::Unavailable,
+            "adapter_temporarily_unavailable",
+        );
+        control.finish_receiver(Scanner::Wifi, false);
+        control.finish_receiver(Scanner::Wifi, true);
+        assert_eq!(control.health().wifi.reason, "receiver_task_failed");
+    }
+
+    #[test]
+    fn specific_failure_wins_over_generic_in_both_completion_orders() {
+        for order in [
+            [ReceiverFailure::Unknown, ReceiverFailure::SerialNoRecords],
+            [ReceiverFailure::SerialNoRecords, ReceiverFailure::Unknown],
+        ] {
+            let control = ScanControl::new(true);
+            for failure in order {
+                control.finish_receiver_with_failure(Scanner::Wifi, Some(failure));
+            }
+            control.finish_receiver(Scanner::Wifi, false);
+            control.set_health(Scanner::Wifi, Phase::Running, "late_event");
+            assert_eq!(control.health().wifi.reason, "serial_no_valid_records");
+            assert_eq!(control.health().wifi.state, Phase::Unavailable);
+        }
+    }
+
     #[test]
     fn typed_failure_survives_completion_and_delayed_status() {
         for failure in [
