@@ -1,7 +1,7 @@
 //! Concurrent receiver ownership, bounded ingress, and source-tagged output.
 use crate::{
     control::ScanControl,
-    health::{Phase, Scanner},
+    health::{Phase, ReceiverFailure, Scanner},
     observation::ScanEvent,
     *,
 };
@@ -417,11 +417,11 @@ where
             let mut completion = Completion {
                 control: worker_control.clone(),
                 scanner: receiver.scanner,
-                failed: true,
+                failure: Some(ReceiverFailure::Unknown),
                 _ingress: source_tx.clone(),
             };
             let result = (receiver.start)(source_tx, worker_control).await;
-            completion.failed = result.is_err();
+            completion.failure = result.as_ref().err().map(ReceiverFailure::from_error);
             drop(completion);
             result.map_err(|e| io::Error::other(format!("receiver {id}: {e}")))
         });
@@ -535,12 +535,13 @@ where
 struct Completion {
     control: ScanControl,
     scanner: Scanner,
-    failed: bool,
+    failure: Option<ReceiverFailure>,
     _ingress: mpsc::Sender<ScanEvent>,
 }
 impl Drop for Completion {
     fn drop(&mut self) {
-        self.control.finish_receiver(self.scanner, self.failed);
+        self.control
+            .finish_receiver_with_failure(self.scanner, self.failure);
     }
 }
 
@@ -645,3 +646,58 @@ impl<W: Write> Write for SourceWriter<'_, W> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;
+
+#[cfg(test)]
+mod completion_failure_tests {
+    use super::*;
+    #[tokio::test]
+    async fn relay_panic_promotes_successful_completion_to_failure() {
+        let control = ScanControl::new(true);
+        control.set_health(Scanner::Wifi, Phase::Running, "fixture");
+        control.finish_receiver(Scanner::Wifi, false);
+        assert_eq!(control.health().wifi.state, Phase::Stopped);
+        let task = tokio::spawn(async {
+            panic!("fixture relay panic");
+        });
+        let id = task.id();
+        let error = task.await.unwrap_err();
+        let mut owners =
+            TaskOwners::from([(id, ("fixture".into(), Scanner::Wifi, control.clone()))]);
+        assert!(task_result(Err(error), &mut owners).is_err());
+        assert!(owners.is_empty());
+        assert_eq!(control.health().wifi.state, Phase::Unavailable);
+        assert_eq!(control.health().wifi.reason, "receiver_task_failed");
+        control.set_health(Scanner::Wifi, Phase::Running, "late_event");
+        assert_eq!(control.health().wifi.state, Phase::Unavailable);
+    }
+    #[test]
+    fn completion_retains_typed_error_before_context_and_closes_ingress() {
+        let root = ScanControl::new(true);
+        let control = root.fork_receiver("fixture".into(), serde_json::json!({}));
+        let (tx, mut rx) = mpsc::channel(1);
+        let error = ReceiverFailure::HelperIncompatible.wrap(io::Error::other("untrusted details"));
+        let completion = Completion {
+            control: control.clone(),
+            scanner: Scanner::Ble,
+            failure: Some(ReceiverFailure::from_error(&error)),
+            _ingress: tx,
+        };
+        drop(completion);
+        control.set_health(Scanner::Ble, Phase::Running, "late_event");
+        assert_eq!(control.health().ble.reason, "receiver_helper_incompatible");
+        assert!(rx.is_closed());
+        assert!(rx.try_recv().is_err());
+    }
+    #[test]
+    fn cancelled_completion_uses_generic_failure() {
+        let control = ScanControl::new(true);
+        let (tx, _) = mpsc::channel(1);
+        drop(Completion {
+            control: control.clone(),
+            scanner: Scanner::Wifi,
+            failure: Some(ReceiverFailure::Unknown),
+            _ingress: tx,
+        });
+        assert_eq!(control.health().wifi.reason, "receiver_task_failed");
+    }
+}

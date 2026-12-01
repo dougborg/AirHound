@@ -54,9 +54,15 @@ pub async fn scan(
 ) -> io::Result<()> {
     // Coordinate with every updated AirHound serial source before opening UART.
     // Keep the guard across pause/recovery; the transport closes before release.
-    let _lease = airhound_hostd::serial_lease::acquire(port).inspect_err(|_| {
-        health(&control, Phase::Unavailable, "serial_endpoint_unavailable");
-    })?;
+    let _lease = airhound_hostd::serial_lease::acquire(port)
+        .inspect_err(|_| {
+            health(
+                &control,
+                Phase::Unavailable,
+                crate::health::ReceiverFailure::SerialTransport.reason(),
+            );
+        })
+        .map_err(|error| crate::health::ReceiverFailure::SerialTransport.wrap(error))?;
     let mut state = control.subscribe();
     let mut stats = Stats::default();
     let mut failures = 0;
@@ -107,12 +113,20 @@ pub async fn scan(
         failures += 1;
         if failures >= 10 || stats.connection == 0 {
             control.clear_producer_identity();
-            health(&control, Phase::Unavailable, "serial_transport_failed");
             control.set_receiver_availability("unavailable");
             let _ = tx.send(stats.status("failed")).await;
-            return Err(result.err().unwrap_or_else(|| {
+            let error = result.err().unwrap_or_else(|| {
                 io::Error::new(io::ErrorKind::UnexpectedEof, "serial stream ended")
-            }));
+            });
+            let cause = if crate::health::ReceiverFailure::from_error(&error)
+                == crate::health::ReceiverFailure::SerialNoRecords
+            {
+                crate::health::ReceiverFailure::SerialNoRecords
+            } else {
+                crate::health::ReceiverFailure::SerialTransport
+            };
+            health(&control, Phase::Unavailable, cause.reason());
+            return Err(cause.wrap(error));
         }
         control.clear_producer_identity();
         stats.reconnects += 1;
@@ -176,7 +190,7 @@ async fn consume<R: AsyncRead + Unpin>(
                 let _=tx.send(stats.status(if current.enabled{"resuming"}else{"paused"})).await;
                 continue;
             },
-            _=&mut idle=>return Err(io::Error::new(io::ErrorKind::TimedOut,"no AirHound firmware records for 60 seconds; check port, baud and firmware")),
+            _=&mut idle=>return Err(crate::health::ReceiverFailure::SerialNoRecords.wrap(io::Error::new(io::ErrorKind::TimedOut,"no AirHound firmware records for 60 seconds; check port, baud and firmware"))),
             _=tick.tick()=>{let _=tx.try_send(stats.status(if state.borrow().enabled{"receiving"}else{"paused"}));continue;},
             result=input.read(&mut bytes)=>result?,
         };
@@ -315,8 +329,38 @@ async fn consume<R: AsyncRead + Unpin>(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    use std::future::Future;
     use tokio::io::AsyncWriteExt;
     const WIFI:&[u8]=b"{\"type\":\"wifi\",\"mac\":\"02:00:00:00:00:01\",\"ssid\":\"test\",\"rssi\":-40,\"ch\":1,\"frame\":\"beacon\",\"ts\":1}\n";
+    #[tokio::test(start_paused = true)]
+    async fn no_valid_records_timeout_has_typed_cause_at_deadline() {
+        let (_writer, mut reader) = tokio::io::duplex(128);
+        let (tx, _rx) = mpsc::channel(32);
+        let control = ScanControl::new(true);
+        let mut stats = Stats::default();
+        let pending = consume(&mut reader, "fixture", &tx, &control, &mut stats);
+        tokio::pin!(pending);
+        assert!(
+            std::future::poll_fn(|cx| std::task::Poll::Ready(
+                pending.as_mut().poll(cx).is_pending()
+            ))
+            .await
+        );
+        tokio::time::advance(Duration::from_millis(59_999)).await;
+        assert!(
+            std::future::poll_fn(|cx| std::task::Poll::Ready(
+                pending.as_mut().poll(cx).is_pending()
+            ))
+            .await
+        );
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let error = pending.await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            crate::health::ReceiverFailure::from_error(&error),
+            crate::health::ReceiverFailure::SerialNoRecords
+        );
+    }
     #[tokio::test]
     async fn shared_lease_denies_reader_before_serial_open() {
         use std::os::fd::{FromRawFd, OwnedFd};
@@ -344,6 +388,10 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(16);
         let error = scan(port, 115200, tx, control.clone()).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            crate::health::ReceiverFailure::from_error(&error),
+            crate::health::ReceiverFailure::SerialTransport
+        );
         assert_eq!(control.health().wifi.state, Phase::Unavailable);
         assert_eq!(control.health().ble.state, Phase::Unavailable);
         assert!(

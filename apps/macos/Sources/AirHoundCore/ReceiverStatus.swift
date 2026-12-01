@@ -46,9 +46,26 @@ public struct ReceiverStatus: Identifiable {
       }
       return Self(
         id: id, phases: scanners.joined(separator: " · "),
-        detail: reasons.joined(separator: " · ").replacingOccurrences(of: "_", with: " "),
+        detail: Array(NSOrderedSet(array: reasons.filter { $0 != "not_assigned" }.map(explanation)))
+          .compactMap { $0 as? String }.joined(separator: " · "),
         recovery: recovery, hostDrops: hostDrops, producerDrops: producerDrops,
         metricsDescription: metrics)
+    }
+  }
+  private static func explanation(_ reason: String) -> String {
+    switch reason {
+    case "receiver_helper_incompatible":
+      return "The selected capture helper is incompatible. Update the helper bundle and select its paths in this saved setup."
+    case "serial_no_valid_records":
+      return "No valid AirHound records arrived before the serial timeout. Check device power, firmware and baud rate. This does not establish whether UART bytes arrived."
+    case "serial_transport_failed":
+      return "The serial connection failed. Check the cable, selected port and whether another application owns the device."
+    case "external_receiver_failed":
+      return "The external receiver failed. Review its retained diagnostics, USB connection and helper configuration before retrying."
+    case "receiver_task_failed":
+      return "The receiver stopped unexpectedly. Review its diagnostics before retrying."
+    default:
+      return reason.replacingOccurrences(of: "_", with: " ")
     }
   }
   private static func metric(_ value: JSONValue?) -> String {
