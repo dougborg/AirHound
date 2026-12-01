@@ -153,7 +153,8 @@ share the serial port with another reader. gpsd owns serial framing, NMEA checks
 validation, receiver protocols, and constellation handling. AirHound only sends
 a JSON WATCH request to gpsd; it never sends receiver configuration commands.
 Keep gpsd bound to localhost (its default); the protocol has no authentication or
-encryption. AirHound accepts gpsd protocol major versions 3 (legacy) and 16 (gpsd 3.27.5).
+encryption. AirHound accepts gpsd protocol major versions 3 (legacy), 16 (gpsd
+3.27.5), and 17 (gpsd 3.28).
 
 ```sh
 airhound-hostd --gpsd 127.0.0.1:2947 \
@@ -176,8 +177,13 @@ A live desktop check with Homebrew gpsd 3.27.5 then confirmed fresh fixes in
 AirHound health output and clearing of the fix when gpsd stopped. This exposed
 and corrected an overly restrictive protocol-version check: this gpsd reports
 API major 16, while the upstream JSON documentation's old VERSION example uses 3.
-Both are accepted; unknown major versions are rejected. Transport errors are
-logged to distinguish protocol failures from an unavailable receiver.
+Versions 3 and 16 remain accepted alongside version 17. A 2026-12-01 check with
+gpsd 3.28 confirmed protocol 17, fresh fixes, and receiver-rig location evidence
+on M5 and CatSniffer observations. Unknown major versions remain rejected;
+bounded protocol-failure evidence survives retries in location health. Managed
+termination history distinguishes a daemon exit from a connection failure that
+caused AirHound to stop the child. These checks do not establish capture-time
+clock synchronization or transmitter location.
 
 After granting macOS Location Services and Bluetooth permissions, a second live
 capture on 2026-11-20 validated the receiver → gpsd → AirHound → WiGLE CSV path:
