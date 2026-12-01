@@ -1335,16 +1335,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-main-final340.json SHA256 78a56603d62bdc6b3c68e10fee8927bbbd6096922b75eb6463acc66fb224756f."
     },
-    "54ba0a3a80030b9c2954f8d6be7b3e83ada115da6c2cc795b9f81880aa115428": {
-      "path": "hostd/src/gpsd.rs",
-      "scope": "health",
-      "rule": "clock-reference",
-      "context_sha256": "908b62b85593aba0a5855018521d5ade535df061aa16f08c3f102bf3398a1f56",
-      "category": "fixed-input",
-      "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-gps-source-final340.json SHA256 0c2ae3de8b7e29de6ab04ccaefd1e45e70bb553e696c34ea4e9ea472e0699283."
-    },
     "55c794cce3b4db3d7ab85daa4363e2fcfd25306920dc977071c53b1249202b75": {
       "path": "scripts/tests/test_test_timing_guard.py",
       "scope": "fixture-file",
@@ -1665,16 +1655,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6."
     },
-    "65006e07d9d5e89c1b7cc31a448a38598dd2c66d2e3eeef814c92abacdb48cd4": {
-      "path": "hostd/src/gpsd.rs",
-      "scope": "health",
-      "rule": "clock-read",
-      "context_sha256": "908b62b85593aba0a5855018521d5ade535df061aa16f08c3f102bf3398a1f56",
-      "category": "fixed-input",
-      "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-gps-source-final340.json SHA256 0c2ae3de8b7e29de6ab04ccaefd1e45e70bb553e696c34ea4e9ea472e0699283."
-    },
     "65743477127ed7a1033cd034c3eaca630b5179d2ad0a9d17c309d2e6317e1ed8": {
       "path": "hostd/tests/support/mod.rs",
       "scope": "poll_event",
@@ -1904,16 +1884,6 @@
       "reason": "Protocol command state stores a deadline from explicit now+timeout parameters. Unit command/loss assertions provide those values; this line reads no clock and does not wait.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6."
-    },
-    "730e611e24cc326d056ff9efa6eea16cc622cd0f24e9740109b8f0aa488227d6": {
-      "path": "hostd/src/gpsd/managed.rs",
-      "scope": "owned_helper_lifecycle_refuses_conflicts_and_clears_fixes",
-      "rule": "clock-read",
-      "context_sha256": "4ab689dc8dc6219f05761cafaf6ad4b9d483c80e689a1982fe23110206448156",
-      "category": "virtual-time",
-      "reason": "The lifecycle fixture obtains the fixed injected wall/monotonic pair from Fixture::source and advances that injected source clock by an explicit +1 s before the next child generation. Its owning asynchronous test runs under registered manual time; no elapsed wall-clock interval decides this assertion. New per-attempt refusal-evidence assertions change only the containing context fingerprint.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact-context review approved proposal SHA256 baecd9b1a385350ea6d522b19ec9eb26d84188c705f187e62850ddeeac38fc10 and source 8efed042; injected source clock/caller statements and production prefix unchanged."
     },
     "732ff1ee7ede6ae293478f0d5e910d8520ddb0fc720a852ccf82697e0543b5ac": {
       "path": "hostd/src/flipper_rpc_session.rs",
@@ -2397,16 +2367,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Timing guard adversarial-test source review; classification is limited to this exact source context."
     },
-    "94e34081861341ad83fd98f1ff7a07127f88d71ac6ebb6dbe81f42490bb02337": {
-      "path": "hostd/src/gpsd.rs",
-      "scope": "accept_line",
-      "rule": "clock-reference",
-      "context_sha256": "503bd7dcf5e2cf208ece17be4314ef6ce16a294d0c1ac26718900894c0730fe4",
-      "category": "production-scope",
-      "reason": "Parser receives wall and monotonic instants as explicit caller parameters. Controlled tests pass the injected pair; these signatures neither read the clock nor wait.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact335/840 source inspection approved injected clock, virtual probe/reap and lifecycle offsets; production100ms polling remains unchanged and separately tracked."
-    },
     "952d4bc7d8eeb4733d35e05d56b4478fd444581cb39c77f988bbbd39911a5a6b": {
       "path": "hostd/src/adb_forward.rs",
       "scope": "actual_source_pause_resume_finish_and_cancel_release_forward_and_decoder",
@@ -2446,16 +2406,6 @@
       "reason": "This controlled GPS fixture pairs fixed2026 UTC with one opaque stdInstant origin stored in Source before start. Notify confirms actual accepted fix; record-writer admission plus Pause/Finish ACK establish durability. Execution speed cannot age the injected clock pair.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-support-capture-service-final340.json SHA256 d25e36acb9c6cdf77cd49b94c77476e570ae06c65cbece78ca40d5617264e7fd."
-    },
-    "972e99904203fe39172ed8ca0e8d397bde68a6e08c9421a14f9d349802ca79f4": {
-      "path": "hostd/src/gpsd/managed.rs",
-      "scope": "owned_helper_lifecycle_refuses_conflicts_and_clears_fixes",
-      "rule": "clock-reference",
-      "context_sha256": "4ab689dc8dc6219f05761cafaf6ad4b9d483c80e689a1982fe23110206448156",
-      "category": "virtual-time",
-      "reason": "The lifecycle fixture obtains the fixed injected wall/monotonic pair from Fixture::source and advances that injected source clock by an explicit +1 s before the next child generation. Its owning asynchronous test runs under registered manual time; no elapsed wall-clock interval decides this assertion. New per-attempt refusal-evidence assertions change only the containing context fingerprint.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact-context review approved proposal SHA256 baecd9b1a385350ea6d522b19ec9eb26d84188c705f187e62850ddeeac38fc10 and source 8efed042; injected source clock/caller statements and production prefix unchanged."
     },
     "97b157f36e80b47de688884cd8d285b2acc9d9572d31f5c863eccd0547a57d28": {
       "path": "scripts/profile-macos.py",
@@ -3295,16 +3245,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root exact source/caller review approved these 29 sites; source unchanged from0834 through e47. Exact context keys only."
     },
-    "c5dc4c43813c53e29c7b7a962918a513e24506bc46ac489c28ef4c33a487c690": {
-      "path": "hostd/src/gpsd/managed.rs",
-      "scope": "owned_helper_lifecycle_refuses_conflicts_and_clears_fixes",
-      "rule": "clock-reference",
-      "context_sha256": "4ab689dc8dc6219f05761cafaf6ad4b9d483c80e689a1982fe23110206448156",
-      "category": "virtual-time",
-      "reason": "The lifecycle fixture obtains the fixed injected wall/monotonic pair from Fixture::source and advances that injected source clock by an explicit +1 s before the next child generation. Its owning asynchronous test runs under registered manual time; no elapsed wall-clock interval decides this assertion. New per-attempt refusal-evidence assertions change only the containing context fingerprint.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact-context review approved proposal SHA256 baecd9b1a385350ea6d522b19ec9eb26d84188c705f187e62850ddeeac38fc10 and source 8efed042; injected source clock/caller statements and production prefix unchanged."
-    },
     "c6bc30a4016633a7a24c01567c5598e13d5fbdb1c78a72646af806c89e87ac52": {
       "path": "hostd/src/discovery/identify/ublox.rs",
       "scope": "new",
@@ -3797,16 +3737,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Root independent source review of injected clocks and all listed call sites at 0834b5ec68fc71f2ed3d9260699cf571c9fc5686; merged PR331."
     },
-    "e2bc57fab893855de1d658171a3771a2a5a29573dc2a33b1d9733d6573112d69": {
-      "path": "hostd/src/gpsd.rs",
-      "scope": "health",
-      "rule": "clock-reference",
-      "context_sha256": "908b62b85593aba0a5855018521d5ade535df061aa16f08c3f102bf3398a1f56",
-      "category": "fixed-input",
-      "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-gps-source-final340.json SHA256 0c2ae3de8b7e29de6ab04ccaefd1e45e70bb553e696c34ea4e9ea472e0699283."
-    },
     "e3bf7f2b1dea2fe5e8b1d7cad8112a62f916415b26107d40bfe049c2198c46e1": {
       "path": "scripts/tests/test_receiver_soak.py",
       "scope": "fixture-file",
@@ -3900,16 +3830,6 @@
       "reason": "Clock API spellings and adversarial fixture strings are parsed as data by the timing detector; none of these snippets is executed. Guard subprocesses execute only the scanner and Git fixture setup.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Timing guard adversarial-test source review; classification is limited to this exact source context."
-    },
-    "e9835270807b5ebf93aed07dc0fe3a1311f1cb4e050f18cc1d55189f1e4f95d6": {
-      "path": "hostd/src/gpsd.rs",
-      "scope": "rust-test-item",
-      "rule": "clock-reference",
-      "context_sha256": "4bc80ca072bf49450bf834c337c796f62140621ff0869103eb33ccc3523f21ae",
-      "category": "fixed-input",
-      "reason": "cfg(test) storage for an explicitly injected wall/monotonic pair; declaration has no clock read or delay.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact335/840 source inspection approved injected clock, virtual probe/reap and lifecycle offsets; production100ms polling remains unchanged and separately tracked."
     },
     "eb30ed659ec44d3bdb1c13354a01b830fdb519af0852b6efdfca087a682fa6b9": {
       "path": "drivers/mt7610u/src/stream/hardware.rs",
@@ -4636,6 +4556,96 @@
       "scope": "external_failure_diagnostics_reach_source_attributed_saved_records",
       "rule": "clock-reference",
       "context_sha256": "9a220d96c021c1fe1c0abe7ca2ec89f4c1c0c5ce9768ddef685d90feefc402e8"
+    },
+    "965c9964049b7bb00b760d809caa05b628fb603015dd09a68d8cc3f09e6f638d": {
+      "path": "hostd/src/gpsd/managed.rs",
+      "scope": "owned_helper_lifecycle_refuses_conflicts_and_clears_fixes",
+      "rule": "clock-reference",
+      "context_sha256": "8d32509b52a5ca02a9a12d34a621ad5f465412c34530a360f10b16ed661e424c",
+      "category": "virtual-time",
+      "reason": "The lifecycle fixture obtains the fixed injected wall/monotonic pair from Fixture::source and advances that injected source clock by an explicit +1 s before the next child generation. Its owning asynchronous test runs under registered manual time; no elapsed wall-clock interval decides this assertion. New per-attempt refusal-evidence assertions change only the containing context fingerprint.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "c074569f13b6421ad68517d5c9a9455dc8c8c33609adbf9ed8a6410296b70d8d": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "health",
+      "rule": "clock-reference",
+      "context_sha256": "784ef7b9ba7cae18b6c17e84b52e9105abea31f591bf2418f5ffacdf3e494678",
+      "category": "fixed-input",
+      "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "d1da9e885fdf4e9c88155efc0548c23c7404bbb4aeb6be0ade0ea5b9c103c0e4": {
+      "category": "virtual-time",
+      "reason": "source is controlled_source(None), which supplies an explicit fixed wall/monotonic pair. Reading source.now().1 obtains that injected instant; assertions inspect protocol evidence and recovery state, never elapsed wall time.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "path": "hostd/src/gpsd.rs",
+      "scope": "unsupported_protocol_evidence_survives_retry_state_and_clears_on_recovery",
+      "rule": "clock-read",
+      "context_sha256": "1ebfb041a83f18784ff9275342ba2983f9c6fa02ba5594774498be79b5111bff",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "57f6a20fd1fb5bc2f17c26150fbe02f615b55d79d2414349329e32e2dfb4d931": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "health",
+      "rule": "clock-reference",
+      "context_sha256": "784ef7b9ba7cae18b6c17e84b52e9105abea31f591bf2418f5ffacdf3e494678",
+      "category": "fixed-input",
+      "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "8c509dcf5a196b53823fcf73b04e8fde276253ea9fdf4f7885f820650f8ec58e": {
+      "path": "hostd/src/gpsd/managed.rs",
+      "scope": "owned_helper_lifecycle_refuses_conflicts_and_clears_fixes",
+      "rule": "clock-read",
+      "context_sha256": "8d32509b52a5ca02a9a12d34a621ad5f465412c34530a360f10b16ed661e424c",
+      "category": "virtual-time",
+      "reason": "The lifecycle fixture obtains the fixed injected wall/monotonic pair from Fixture::source and advances that injected source clock by an explicit +1 s before the next child generation. Its owning asynchronous test runs under registered manual time; no elapsed wall-clock interval decides this assertion. New per-attempt refusal-evidence assertions change only the containing context fingerprint.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "cfb2dfa8e6a24c647d1edbf0e2bbee1d4af553a778c49890f7b37c77aa749f01": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "accept_line",
+      "rule": "clock-reference",
+      "context_sha256": "b8142fd6dda3bf2aed04c47d8a721228440d816b19a119f0ea4616909e4ac472",
+      "category": "production-scope",
+      "reason": "Parser receives wall and monotonic instants as explicit caller parameters. Controlled tests pass the injected pair; these signatures neither read the clock nor wait.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "e977bffd6d43c26711f2858f938bedae2a0aa28ad5b4a9238ee75befd5f08f40": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "rust-test-item",
+      "rule": "clock-reference",
+      "context_sha256": "20568c36c7c0547114c33712f33f78cf409aaa80993a1404e54d22b28d133ef4",
+      "category": "fixed-input",
+      "reason": "cfg(test) storage for an explicitly injected wall/monotonic pair; declaration has no clock read or delay.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "63484d3be5afc4131ea5f186ae1dc0e121bf5bb56b2d5b059dec9bfe8984efe4": {
+      "path": "hostd/src/gpsd/managed.rs",
+      "scope": "owned_helper_lifecycle_refuses_conflicts_and_clears_fixes",
+      "rule": "clock-reference",
+      "context_sha256": "8d32509b52a5ca02a9a12d34a621ad5f465412c34530a360f10b16ed661e424c",
+      "category": "virtual-time",
+      "reason": "The lifecycle fixture obtains the fixed injected wall/monotonic pair from Fixture::source and advances that injected source clock by an explicit +1 s before the next child generation. Its owning asynchronous test runs under registered manual time; no elapsed wall-clock interval decides this assertion. New per-attempt refusal-evidence assertions change only the containing context fingerprint.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "fda8ae3205bf7ab14e86e3db3be2867e6c35486272b4ec340eae9839930340df": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "health",
+      "rule": "clock-read",
+      "context_sha256": "784ef7b9ba7cae18b6c17e84b52e9105abea31f591bf2418f5ffacdf3e494678",
+      "category": "fixed-input",
+      "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
     }
   },
   "migration_baseline": {
