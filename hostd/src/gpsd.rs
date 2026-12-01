@@ -54,6 +54,7 @@ struct Tracker {
     reason: &'static str,
     protocol_ok: bool,
     daemon: Option<serde_json::Value>,
+    protocol_failure: Option<serde_json::Value>,
     #[cfg(test)]
     clock: Option<(DateTime<Utc>, Instant)>,
     #[cfg(test)]
@@ -72,6 +73,7 @@ impl Source {
             reason: "connecting",
             protocol_ok: false,
             daemon: None,
+            protocol_failure: None,
             #[cfg(test)]
             clock: None,
             #[cfg(test)]
@@ -113,7 +115,7 @@ impl Source {
             _ => state.reason,
         };
         serde_json::json!({"source":"gpsd", "state":reason, "device":state.device,
-            "daemon":state.daemon,
+            "daemon":state.daemon, "protocol_failure":state.protocol_failure,
             "max_age_seconds":MAX_AGE.as_secs(),
             "fix_time":state.fix.as_ref().map(|fix| fix.time.to_rfc3339()),
             "altitude_datum":"mean_sea_level",
@@ -165,13 +167,17 @@ impl Source {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         match value["class"].as_str() {
             Some("VERSION") => {
-                state.protocol_ok = matches!(value["proto_major"].as_u64(), Some(3 | 16));
+                state.protocol_ok = matches!(value["proto_major"].as_u64(), Some(3 | 16 | 17));
                 if !state.protocol_ok {
+                    state.protocol_failure = Some(serde_json::json!({
+                        "code":"unsupported_protocol", "protocol_major":value["proto_major"].as_u64()
+                    }));
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "unsupported gpsd protocol",
                     ));
                 }
+                state.protocol_failure = None;
                 state.daemon = Some(
                     serde_json::json!({"application":"gpsd","version":value["release"].as_str().filter(|version| version.len() <= 128 && !version.chars().any(char::is_control)),"protocol_major":value["proto_major"].as_u64(),"protocol_minor":value["proto_minor"].as_u64(),"evidence":"gpsd_version_message","receiver_firmware_version":null}),
                 );
@@ -552,7 +558,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn legacy_and_current_protocol_versions_accept_fixes() {
-        for version in [3, 16] {
+        for version in [3, 16, 17] {
             let source = controlled_source(None);
             feed(
                 &source,
@@ -561,6 +567,47 @@ pub(crate) mod tests {
             feed(&source, tpv(wall()));
             assert!(source.location().is_some());
         }
+    }
+
+    #[test]
+    fn gpsd_328_greeting_accepts_existing_tpv_fields_and_preserves_units() {
+        let source = controlled_source(None);
+        feed(
+            &source,
+            serde_json::json!({"class":"VERSION","release":"3.28",
+            "rev":"3.28","proto_major":17,"proto_minor":0}),
+        );
+        feed(&source, tpv(wall()));
+        let evidence = source.evidence().unwrap();
+        assert_eq!(evidence["latitude"], 10.);
+        assert_eq!(evidence["longitude"], 20.);
+        assert_eq!(evidence["altitude_msl_m"], 15.);
+        assert_eq!(evidence["horizontal_accuracy_m"], 2.);
+        assert_eq!(source.health()["daemon"]["protocol_major"], 17);
+        assert!(source.health()["protocol_failure"].is_null());
+    }
+
+    #[test]
+    fn unsupported_protocol_evidence_survives_retry_state_and_clears_on_recovery() {
+        let source = controlled_source(None);
+        assert!(source
+            .line(
+                br#"{"class":"VERSION","proto_major":18}"#,
+                wall(),
+                source.now().1
+            )
+            .is_err());
+        source.disconnected("managed_restart_limit_reached");
+        assert_eq!(
+            source.health()["protocol_failure"],
+            serde_json::json!({"code":"unsupported_protocol","protocol_major":18})
+        );
+        assert!(source.location().is_none());
+        feed(
+            &source,
+            serde_json::json!({"class":"VERSION","proto_major":17}),
+        );
+        assert!(source.health()["protocol_failure"].is_null());
     }
 
     #[test]
