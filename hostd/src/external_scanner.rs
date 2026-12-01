@@ -1296,8 +1296,13 @@ exit 7
                 "../tests/fixtures/external-diagnostics-v1.json"
             ))
             .unwrap();
+            let calibration: serde_json::Value = serde_json::from_str(include_str!(
+                "../tests/fixtures/external-calibration-diagnostics-v1.json"
+            ))
+            .unwrap();
             for (value, invalid) in [
                 (sample, false),
+                (calibration, false),
                 (serde_json::json!({"last_failure":"malformed"}), true),
             ] {
                 let body = LIFECYCLE.replace("exit 0;;", "exit 7;;").replace(

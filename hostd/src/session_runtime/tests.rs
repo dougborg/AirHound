@@ -715,7 +715,7 @@ async fn external_failure_diagnostics_reach_source_attributed_saved_records() {
         let live = RecordingWriter::default();
         let (output, completion) = storage::output::attach(live.clone(), writer);
         let sample: serde_json::Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/external-diagnostics-v1.json"
+            "../../tests/fixtures/external-calibration-diagnostics-v1.json"
         ))
         .unwrap();
         let control = ScanControl::new(false);

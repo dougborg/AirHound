@@ -37,6 +37,7 @@ pub struct Model {
     pub efuse_offset: usize,
     pub responses: VecDeque<rusb::Result<Vec<u8>>>,
     pub suppress_mcu_replies: bool,
+    pub suppress_calibration_reply: Option<u32>,
     pub packets: VecDeque<rusb::Result<Vec<u8>>>,
     pub writes: Vec<(u8, u8, u16, u16, Vec<u8>)>,
     pub bulk_writes: Vec<Vec<u8>>,
@@ -67,6 +68,7 @@ impl Default for Model {
             efuse_offset: 0,
             responses: VecDeque::new(),
             suppress_mcu_replies: false,
+            suppress_calibration_reply: None,
             packets: VecDeque::new(),
             writes: vec![],
             bulk_writes: vec![],
@@ -194,7 +196,9 @@ impl UsbIo for Endpoint {
                 "TX-inclusive calibration"
             );
         }
-        if seq != 0 && !m.suppress_mcu_replies {
+        let suppressed_calibration =
+            command == 31 && m.suppress_calibration_reply == Some(word(payload));
+        if seq != 0 && !m.suppress_mcu_replies && !suppressed_calibration {
             let mut reply = (seq << 16).to_le_bytes().to_vec();
             reply.extend(response);
             reply.extend([0; 4]);

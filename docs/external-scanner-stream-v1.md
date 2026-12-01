@@ -166,6 +166,16 @@ No raw reply, RF payload, arbitrary error string or device address is included.
 A completed USB write does not prove that the MCU executed the command, and an
 MCU timeout does not imply that no reply bytes arrived.
 
+Calibration failures may additionally include a typed `calibration` object:
+`phase` (`initialize` or `retune`), `operation` (`resistance`, `vco` or
+`rx_dc_offset`), and requested `channel`. This distinguishes the different
+suboperations sharing MCU command 31 without exposing command payload bytes.
+Receive-loop hops can include `retune`: `previous_channel`, `requested_channel`
+and `previous_epoch`. These describe the last successful channel epoch and the
+requested change, not successful completion of that change. An initial retune
+has no previous receive-loop epoch and therefore omits this object. These
+optional fields remain absent for older helpers and unrelated failures.
+
 Hostd accepts this extension only within 2 KiB, validates the known typed fields
 and counter/header bounds, and discards unknown fields. Omission remains
 compatible with old helpers. Invalid optional metadata sets a sticky

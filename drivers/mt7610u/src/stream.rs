@@ -51,6 +51,10 @@ struct FailureEvidence {
     mcu_command: Option<u8>,
     mcu_sequence: Option<u8>,
     mcu: Option<mt7610u_lab::transport::McuExchangeEvidence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    calibration: Option<mt7610u_lab::radio::CalibrationFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retune: Option<hardware::RetuneFailure>,
 }
 impl FailureEvidence {
     fn capture(error: &anyhow::Error, operation: &'static str) -> Self {
@@ -98,6 +102,10 @@ impl FailureEvidence {
                 .map(|t| t.sequence)
                 .or_else(|| mcu.map(|m| m.sequence)),
             mcu: mcu.cloned(),
+            calibration: error
+                .downcast_ref::<mt7610u_lab::radio::CalibrationFailure>()
+                .copied(),
+            retune: error.downcast_ref::<hardware::RetuneFailure>().copied(),
         }
     }
 }

@@ -4577,16 +4577,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
     },
-    "9a1fe601ba2642413a81f943bf8e1f0f4842202eeb2b069407d0064fd026214f": {
-      "category": "virtual-time",
-      "reason": "This test runs inside manual_time. The frozen Instant only supplies filter-task elapsed-time origin; channel closure and writer completion establish completion, and assertions compare retained diagnostics and source identity rather than elapsed wall time.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline.",
-      "path": "hostd/src/session_runtime/tests.rs",
-      "scope": "external_failure_diagnostics_reach_source_attributed_saved_records",
-      "rule": "clock-read",
-      "context_sha256": "99cbed96ddee78deafe41b8652292162903460a26a67d48edfc2841294a0e8df"
-    },
     "b01c06c881caf5e5287e4232c2c6ec5594d4d4799086137061bde126a9a753bb": {
       "path": "hostd/src/external_scanner.rs",
       "scope": "scan_loop_with_timeouts",
@@ -4617,16 +4607,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
     },
-    "dd6f2508b1963349d3b05f92aa1feb7b0950ae5b131eccbb94465db81332dff6": {
-      "category": "virtual-time",
-      "reason": "This test runs inside manual_time. The frozen Instant only supplies filter-task elapsed-time origin; channel closure and writer completion establish completion, and assertions compare retained diagnostics and source identity rather than elapsed wall time.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline.",
-      "path": "hostd/src/session_runtime/tests.rs",
-      "scope": "external_failure_diagnostics_reach_source_attributed_saved_records",
-      "rule": "clock-reference",
-      "context_sha256": "99cbed96ddee78deafe41b8652292162903460a26a67d48edfc2841294a0e8df"
-    },
     "e6afdff2773ff2096feac2bc3723a7b913d5d4d60c3ecd38a82696c239851066": {
       "path": "hostd/src/external_scanner.rs",
       "scope": "scan_loop_with_timeouts",
@@ -4636,6 +4616,26 @@
       "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "d89564c681a753bdc0d62226706816ef730a88715ffa4812be3c67330df73e89": {
+      "category": "virtual-time",
+      "reason": "This test runs inside manual_time. The frozen Instant only supplies filter-task elapsed-time origin; channel closure and writer completion establish completion, and assertions compare retained diagnostics and source identity rather than elapsed wall time.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Calibration-context fixture update on source 6c9bbb8: same manual_time scope, frozen elapsed origin and causal completion; only the input diagnostic fixture changes. Independent composition review pending.",
+      "path": "hostd/src/session_runtime/tests.rs",
+      "scope": "external_failure_diagnostics_reach_source_attributed_saved_records",
+      "rule": "clock-read",
+      "context_sha256": "9a220d96c021c1fe1c0abe7ca2ec89f4c1c0c5ce9768ddef685d90feefc402e8"
+    },
+    "9f76032b0b25fafc9cc506a10c1fa03c49e92c8157a24544609764dd2bb03b6d": {
+      "category": "virtual-time",
+      "reason": "This test runs inside manual_time. The frozen Instant only supplies filter-task elapsed-time origin; channel closure and writer completion establish completion, and assertions compare retained diagnostics and source identity rather than elapsed wall time.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Calibration-context fixture update on source 6c9bbb8: same manual_time scope, frozen elapsed origin and causal completion; only the input diagnostic fixture changes. Independent composition review pending.",
+      "path": "hostd/src/session_runtime/tests.rs",
+      "scope": "external_failure_diagnostics_reach_source_attributed_saved_records",
+      "rule": "clock-reference",
+      "context_sha256": "9a220d96c021c1fe1c0abe7ca2ec89f4c1c0c5ce9768ddef685d90feefc402e8"
     }
   },
   "migration_baseline": {

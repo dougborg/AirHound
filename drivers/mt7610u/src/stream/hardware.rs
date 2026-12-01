@@ -12,6 +12,20 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
     time::Duration,
 };
+/// Last successful channel/epoch and requested hop, not a claim of completed tuning.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub(super) struct RetuneFailure {
+    pub previous_channel: u8,
+    pub requested_channel: u8,
+    pub previous_epoch: u64,
+}
+impl std::fmt::Display for RetuneFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("receiver channel retune failed")
+    }
+}
+impl std::error::Error for RetuneFailure {}
+
 pub(super) struct Hardware<'a, T: UsbIo, F: FnMut() -> Result<UsbDevice<T>>> {
     open: F,
     firmware: Firmware<'a>,
@@ -80,13 +94,20 @@ impl<T: UsbIo, F: FnMut() -> Result<UsbDevice<T>>> ReceiverHardware for Hardware
             .context("receiver is not initialized")?;
         let calibration = self.calibration.as_ref().context("missing calibration")?;
         if self.channels.len() > 1 && self.clock.elapsed(self.tuned) >= self.dwell {
+            let previous_channel = self.channels[self.channel_index];
             self.channel_index = (self.channel_index + 1) % self.channels.len();
+            let context = RetuneFailure {
+                previous_channel,
+                requested_channel: self.channels[self.channel_index],
+                previous_epoch: self.epoch,
+            };
             radio::retune_with_drain(
                 device,
                 calibration,
                 self.channels[self.channel_index],
                 crate::drain_packets,
-            )?;
+            )
+            .context(context)?;
             self.tuned = self.clock.now();
             self.epoch += 1;
         }
@@ -169,6 +190,80 @@ mod tests {
     use super::*;
     use crate::test_support::{beacon_transfer, image, Endpoint};
     use std::sync::atomic::Ordering;
+    #[test]
+    fn failed_hop_retains_calibration_and_last_successful_channel_context() {
+        use mt7610u_lab::{
+            radio::{CalibrationFailure, CalibrationOperation, CalibrationPhase},
+            transport::{McuExchangeEvidence, McuTimeout},
+        };
+        for (id, operation) in [
+            (12, CalibrationOperation::Vco),
+            (2, CalibrationOperation::RxDcOffset),
+        ] {
+            let endpoint = Endpoint::default();
+            let bytes = image();
+            let mut firmware = Firmware::parse(&bytes).unwrap();
+            firmware.sha256 = mt7610u_lab::firmware::REFERENCE_SHA256.into();
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut hardware = Hardware::new(
+                firmware,
+                vec![11, 1],
+                Duration::from_millis(500),
+                stop,
+                endpoint.clock(),
+                || Ok(endpoint.device()),
+            );
+            hardware.start().unwrap();
+            {
+                let mut model = endpoint.0.lock().unwrap();
+                model.suppress_calibration_reply = Some(id);
+                model.time.advance(Duration::from_millis(500));
+            }
+            let error = hardware.poll().unwrap_err();
+            assert!(error.is::<McuTimeout>());
+            let calibration = error.downcast_ref::<CalibrationFailure>().unwrap();
+            assert_eq!(calibration.phase, CalibrationPhase::Retune);
+            assert_eq!(calibration.operation, operation);
+            assert_eq!(calibration.channel, 1);
+            let retune = error.downcast_ref::<RetuneFailure>().unwrap();
+            assert_eq!(
+                (
+                    retune.previous_channel,
+                    retune.requested_channel,
+                    retune.previous_epoch
+                ),
+                (11, 1, 0)
+            );
+            let exchange = error.downcast_ref::<McuExchangeEvidence>().unwrap();
+            assert_eq!(
+                (
+                    exchange.command,
+                    exchange.read_attempts,
+                    exchange.read_timeouts,
+                    exchange.reply_bytes
+                ),
+                (31, 5, 5, 0)
+            );
+            assert_eq!(
+                hardware.epoch, 0,
+                "failed retune must not claim a new channel epoch"
+            );
+            let diagnostic =
+                serde_json::to_value(super::super::FailureEvidence::capture(&error, "receive"))
+                    .unwrap();
+            assert_eq!(diagnostic["kind"], "mcu_timeout");
+            assert_eq!(
+                diagnostic["calibration"]["operation"],
+                serde_json::to_value(operation).unwrap()
+            );
+            assert_eq!(diagnostic["retune"]["previous_channel"], 11);
+            hardware.shutdown().unwrap();
+            let model = endpoint.0.lock().unwrap();
+            assert_eq!(model.registers[&0x1004] & 0xc, 0);
+            assert_eq!(model.registers[&0x1404], 0);
+        }
+    }
+
     #[test]
     fn stream_loop_keeps_transport_clock_through_initialization_and_reopen() {
         let endpoint = Endpoint::default();

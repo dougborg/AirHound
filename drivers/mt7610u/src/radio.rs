@@ -44,6 +44,37 @@ const EFUSE_MODE: u32 = 0xc0;
 const EFUSE_AIN: u32 = 0x03ff_0000;
 const RF_MEMMAP: u32 = 0x8000_0000;
 
+/// Typed calibration context; contains no command payload or arbitrary error text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalibrationOperation {
+    Resistance,
+    Vco,
+    RxDcOffset,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalibrationPhase {
+    Initialize,
+    Retune,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CalibrationFailure {
+    pub phase: CalibrationPhase,
+    pub operation: CalibrationOperation,
+    pub channel: u8,
+}
+impl std::fmt::Display for CalibrationFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self.operation {
+            CalibrationOperation::Resistance => "MCU resistance calibration",
+            CalibrationOperation::Vco => "MCU VCO calibration",
+            CalibrationOperation::RxDcOffset => "MCU RX DC-offset calibration",
+        })
+    }
+}
+impl std::error::Error for CalibrationFailure {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RxCalibration {
     pub frequency_offset: u8,
@@ -517,9 +548,21 @@ fn initialize_inner(io: &mut impl RegisterIo, channel: u8) -> Result<RadioSetup>
     configure_channel(io, &calibration, channel)?;
     // Only resistance, VCO and receive DC-offset calibration. FULL (0xff),
     // TXIQ, TXDCOC, DPD, TSSI and LC sequences are deliberately absent.
-    mcu_pair(io, 31, 1, 0, true).context("MCU resistance calibration")?;
-    mcu_pair(io, 31, 12, u32::from(channel), true).context("MCU VCO calibration")?;
-    mcu_pair(io, 31, 2, 1, true).context("MCU RX DC-offset calibration")?;
+    mcu_pair(io, 31, 1, 0, true).context(CalibrationFailure {
+        phase: CalibrationPhase::Initialize,
+        operation: CalibrationOperation::Resistance,
+        channel,
+    })?;
+    mcu_pair(io, 31, 12, u32::from(channel), true).context(CalibrationFailure {
+        phase: CalibrationPhase::Initialize,
+        operation: CalibrationOperation::Vco,
+        channel,
+    })?;
+    mcu_pair(io, 31, 2, 1, true).context(CalibrationFailure {
+        phase: CalibrationPhase::Initialize,
+        operation: CalibrationOperation::RxDcOffset,
+        channel,
+    })?;
     enable_passive_rx(io)?;
     Ok(RadioSetup {
         channel, frequency_mhz: channel_frequency_mhz(channel)?, bandwidth_mhz: 20,
@@ -584,8 +627,16 @@ pub fn retune_with_drain<I: RegisterIo>(
             Duration::from_secs(1),
         )?;
         configure_channel(io, calibration, channel)?;
-        mcu_pair(io, 31, 12, u32::from(channel), true).context("MCU VCO calibration")?;
-        mcu_pair(io, 31, 2, 1, true).context("MCU RX DC-offset calibration")?;
+        mcu_pair(io, 31, 12, u32::from(channel), true).context(CalibrationFailure {
+            phase: CalibrationPhase::Retune,
+            operation: CalibrationOperation::Vco,
+            channel,
+        })?;
+        mcu_pair(io, 31, 2, 1, true).context(CalibrationFailure {
+            phase: CalibrationPhase::Retune,
+            operation: CalibrationOperation::RxDcOffset,
+            channel,
+        })?;
         enable_passive_rx(io)
     })();
     match result {
