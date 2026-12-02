@@ -149,6 +149,12 @@ jobs:
       - run: cargo test --locked --lib --no-default-features
         env:
           RUSTUP_TOOLCHAIN: nightly
+      - name: Test optional UART integrity diagnostics
+        run: |
+          cargo test --locked --lib --no-default-features --features uart-integrity-diagnostic
+          python3 -B -m unittest discover -s experiments/uart-integrity -p test_verify.py
+        env:
+          RUSTUP_TOOLCHAIN: nightly
       - name: Verify and test bounded HCI queue
         run: |
           python3 experiments/esp-radio-hci/check_source_lock.py
