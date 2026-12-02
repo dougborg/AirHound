@@ -111,5 +111,12 @@ reported 49 intentionally rejected advertising reports; one complete malformed
 record was also observed. These figures describe that bounded check, not RF
 loss or a proven relationship between the malformed record and queue rejection.
 Manual button acceptance remains pending, and this is not an endurance result.
-The immutable-fork build has matching measured stack frames, but its own exact
-artifact still requires physical acceptance.
+The immutable-fork build has matching measured stack frames.
+
+The exact immutable-pin artifact then passed its own bounded 180-second check:
+39,454 BLE observations, 676 Wi-Fi observations, and five BLE-running status
+samples, each reporting 1532 free internal bytes. No complete malformed record
+or fatal marker was observed in that check. A longer no-reset read is still
+in progress, manual button acceptance is pending, and the historical freeze
+remains unresolved. The clean short run does not close the earlier malformed
+serial-output finding or establish an allocator low-water mark.
