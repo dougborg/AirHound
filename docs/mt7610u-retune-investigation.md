@@ -32,7 +32,7 @@ firmware change was performed for this saved-record analysis.
 The driver cites Linux mt76 revision
 `22f7ff9be59890cb10cde16cc25a30f78b504f23`:
 
-- [`mt76x0/phy.c`](https://github.com/openwrt/mt76/blob/22f7ff9be59890cb10cde16cc25a30f78b504f23/mt76x0/phy.c#L913): channel setup triggers VCO through the RF register, then returns early when scanning. AirHound additionally awaits MCU VCO and RX DC-offset calibration on every hop. This is a real policy difference, not evidence that deleting those calls fixes the failure.
+- [`mt76x0/phy.c`](https://github.com/openwrt/mt76/blob/22f7ff9be59890cb10cde16cc25a30f78b504f23/mt76x0/phy.c#L913): channel setup triggers VCO through the RF register, then returns early when scanning. Before the scan-retune correction, AirHound additionally awaited MCU VCO and RX DC-offset calibration on every hop. This policy difference motivated the correction below; its removal still requires hardware validation.
 - [`mt76x02_mcu.c`](https://github.com/openwrt/mt76/blob/22f7ff9be59890cb10cde16cc25a30f78b504f23/mt76x02_mcu.c#L117): calibration sends a typed ID/value pair and waits for a response, consistent with AirHound's command layout.
 - [`mt76x02_usb_mcu.c`](https://github.com/openwrt/mt76/blob/22f7ff9be59890cb10cde16cc25a30f78b504f23/mt76x02_usb_mcu.c#L37): the USB response path permits five 300 ms reads. AirHound retains its independently tested absolute response deadline; increasing it is not justified by the saved evidence.
 
@@ -41,7 +41,7 @@ from this passive receiver. Copying that path wholesale would change the support
 and safety contract. Calibration policy, USB reset and firmware reload remain
 separate reviewed experiments; this diagnostic change alters none of them.
 
-## Proposed next hardware comparison — not yet executed
+## Original hardware comparison plan
 
 1. Use a reviewed helper/backend pair in an isolated recording store. Record exact
    artifact/firmware identities and select one freshly verified adapter topology.
@@ -68,3 +68,41 @@ separate reviewed experiments; this diagnostic change alters none of them.
 
 All raw captures, identifiers and full diagnostic logs remain private. Public
 results should contain only bounded aggregate evidence and explicit limitations.
+
+
+## Follow-up: typed full-rig failure and scan-retune correction
+
+After physical reconnect, the unchanged diagnostic helper passed separate
+five-minute fixed-channel and hopping trials (18,910 and 18,154 beacons).
+Parser rejections were approximately 1.25% in each; their causes remain under
+[#361](https://github.com/dougborg/AirHound/issues/361). These were bounded
+standalone checks, not endurance or combined-rig acceptance.
+
+A subsequent actual-app combined run retained 6,080 ALFA observations over
+100.809 seconds before the typed evidence identified **RX DC-offset calibration**
+on a retune from channel 11, epoch 182, to channel 1. Command 31 / sequence 10
+completed its write but received no replies in five timed-out reads. Later
+initialization attempts failed command 12 / sequence 1; those are secondary
+failures. The durable history contains no Pause/Resume transition. This narrows
+the failing operation without proving the internal firmware or USB root cause.
+
+The correction follows the pinned Linux scanning branch: retain complete
+band/channel RF and BBP programming and the register-triggered VCO operation,
+then enable passive reception, without awaited per-hop MCU VCO or RXDC calls.
+Initial resistance, VCO and RXDC calibration still run. Linux's scan branch
+returns after the RF VCO trigger irrespective of band; it does not add a
+cross-band MCU calibration exception. Our tests retain per-band register/gain
+checks across every supported channel and verify the VCO write on each hop.
+The firmware-response deadline, channel dwell, drain ordering, receive-only
+gates, cleanup, typed failure format and recovery/reset policy are unchanged.
+
+Linux's non-scanning path additionally schedules temperature-sensitive periodic
+calibration. AirHound does not claim that removing repeated hop calibration
+qualifies indefinite operation, temperature drift, or 5 GHz sensitivity. Those
+remain RF/endurance gates in #155/#156. Fixed-channel startup and resume retain
+initial calibration. No new calibration timers or arbitrary sleeps are added.
+
+The correction has **not yet been validated on hardware**. Review and causal
+command-sequence/error-cleanup tests precede a bounded repeat using the corrected
+helper. Successful reception must not erase the earlier failures or become a
+claim that the root cause or automatic recovery is solved.
