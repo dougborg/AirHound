@@ -20,22 +20,32 @@ support = importlib.util.module_from_spec(support_spec)
 support_spec.loader.exec_module(support)
 
 
+def descendant_fixture_code():
+    return "\n".join([
+        "import signal,sys",
+        "signal.signal(signal.SIGTERM,signal.SIG_DFL)",
+        "signal.pthread_sigmask(signal.SIG_UNBLOCK,{signal.SIGTERM})",
+        'print("READY",flush=True)',
+        "sys.stdin.buffer.read()",
+    ])
+
+
 def cross_group_fixture_code(ready):
     return "\n".join([
         "import os,signal,subprocess,sys,json",
         # EOF still releases the descendant if the fixture parent is killed.
-        "child=subprocess.Popen([sys.executable,'-c','import sys; print(\"READY\",flush=True); sys.stdin.buffer.read()'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,start_new_session=True)",
-        # Popen completion proves exec, not completion of interpreter startup.
-        # The test controller's ReadyPipe watchdog bounds this fixture handshake.
+        f"child=subprocess.Popen([sys.executable,'-c',{descendant_fixture_code()!r}],stdin=subprocess.PIPE,stdout=subprocess.PIPE,start_new_session=True)",
+        # READY proves the descendant established its signal prerequisites.
         "assert child.stdout.readline()==b'READY\\n', 'descendant did not initialize'",
         "child.stdout.close()",
-        "def stop(*_):",
-        " child.wait()",
-        " " + ready.write_code("{'state':'reaped'}"),
-        " raise SystemExit(0)",
-        "signal.signal(signal.SIGTERM,stop)",
+        # Block before publishing readiness: TERM arriving before sigwait stays
+        # pending. Reaping and FIFO I/O run synchronously, never in a handler.
+        "signal.signal(signal.SIGTERM,signal.SIG_DFL)",
+        "signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGTERM})",
         ready.write_code("{'state':'ready','pids':[os.getpid(),child.pid]}"),
-        "signal.pause()",
+        "assert signal.sigwait({signal.SIGTERM})==signal.SIGTERM",
+        "child.wait()",
+        ready.write_code("{'state':'reaped'}"),
     ])
 
 
@@ -169,24 +179,54 @@ class TestRunnerTests(unittest.TestCase):
     def test_diagnostic_io_and_later_snapshot_failure_do_not_skip_known_cleanup(self):
         self.check_cross_group_cleanup(diagnostics_failure=True)
 
-    def test_parent_readiness_requires_descendant_startup_event(self):
-        # Force the interleaving: Popen returns while the child has not completed
-        # startup. Only consuming its actual readiness event may advance it.
+    def test_parent_readiness_blocks_term_until_synchronous_wait(self):
         from types import SimpleNamespace
-        initialized, published = [], []
+        events = []
         def child_ready():
-            self.assertEqual(published, [])
-            initialized.append(True)
+            events.append('descendant_ready')
             return b'READY\n'
         def publish(message):
-            self.assertEqual(initialized, [True], 'parent announced ready before descendant')
-            published.append(message)
-        child = SimpleNamespace(pid=42, stdout=SimpleNamespace(readline=child_ready, close=lambda: None))
+            if message['state'] == 'ready':
+                self.assertEqual(events, ['descendant_ready', 'default', 'blocked'])
+                events.append('term_pending')
+            else:
+                self.assertEqual(events[-1], 'reaped')
+                events.append('published_reaped')
+        def mask(how, signals):
+            self.assertEqual(how, runner.signal.SIG_BLOCK)
+            self.assertEqual(signals, {runner.signal.SIGTERM})
+            events.append('blocked')
+        def wait(signals):
+            self.assertEqual(events[-1], 'term_pending')
+            events.append('consumed')
+            return runner.signal.SIGTERM
+        child = SimpleNamespace(pid=42, stdout=SimpleNamespace(readline=child_ready, close=lambda: None),
+                                wait=lambda: events.append('reaped'))
         ready = SimpleNamespace(write_code=lambda expression: 'publish(' + expression + ')')
         with patch.object(subprocess, 'Popen', return_value=child), \
-             patch.object(runner.signal, 'signal'), patch.object(runner.signal, 'pause'):
+             patch.object(runner.signal, 'signal', side_effect=lambda sig, handler: events.append('default')), \
+             patch.object(runner.signal, 'pthread_sigmask', side_effect=mask), \
+             patch.object(runner.signal, 'sigwait', side_effect=wait):
             exec(cross_group_fixture_code(ready), {'publish': publish})
-        self.assertEqual(published, [{'state':'ready','pids':[os.getpid(),42]}])
+        self.assertEqual(events[-1], 'published_reaped')
+
+    def test_descendant_signal_prerequisites_precede_readiness(self):
+        from types import SimpleNamespace
+        events = []
+        def disposition(sig, handler):
+            self.assertEqual((sig, handler), (runner.signal.SIGTERM, runner.signal.SIG_DFL))
+            events.append('default')
+        def mask(how, signals):
+            self.assertEqual((how, signals), (runner.signal.SIG_UNBLOCK, {runner.signal.SIGTERM}))
+            events.append('unblocked')
+        def publish(*args, **kwargs):
+            self.assertEqual(events, ['default', 'unblocked'])
+            events.append('ready')
+        with patch.object(runner.signal, 'signal', side_effect=disposition), \
+             patch.object(runner.signal, 'pthread_sigmask', side_effect=mask), \
+             patch.object(sys, 'stdin', SimpleNamespace(buffer=SimpleNamespace(read=lambda: events.append('read')))):
+            exec(descendant_fixture_code(), {'print': publish})
+        self.assertEqual(events, ['default', 'unblocked', 'ready', 'read'])
 
     def check_cross_group_cleanup(self, diagnostics_failure=False, grace_failure=False):
         self.require_inventory()

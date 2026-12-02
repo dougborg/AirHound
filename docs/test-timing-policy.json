@@ -87,16 +87,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root source review of PR338 efa0b1e and reviewed Python PR332; exact per-site classification approval recorded with this candidate diff."
     },
-    "0259936450563744193f8c8ef5626c046ddbe6cc6e68185c7c3d40c1712d423d": {
-      "path": "apps/macos/Tests/BuildMetadataTests/test_test_runner.py",
-      "scope": "fixture-file",
-      "rule": "delay-import",
-      "context_sha256": "4d3cdde3d3f9d79fdfce4703ed81455473b8498d7ac1c14c6593fd9325651af3",
-      "category": "fixed-input",
-      "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow."
-    },
     "0260cdb5bd543e90d4a5f540859dd7a62ca7d092ff5128dab3f23d6816615474": {
       "path": "scripts/profile-macos.py",
       "scope": "fixture-file",
@@ -556,16 +546,6 @@
       "reason": "All current async fake-ADB/source tests wrap manual_time. Allocation/response/removal/child evidence arrives over explicit socket/channel events; command expiry and reconnect use registered TimerWitness advances. Production deadline expressions execute under the paused test clock, and cleanup is causally witnessed before assertions. Merged change relocates identical ReadWitness to test_support; timeout wrappers remain frozen and are not the outer hang safeguard.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root review of exact e47 source/context and all owning manual_time callers, verified unchanged at836ec; receipt airhound-support-classifications-root-review. Exact keys only."
-    },
-    "1debd83d532cabfb4d6296261a2c0b7bd2d6adaf45be44cf56a48075870c8281": {
-      "path": "apps/macos/Tests/BuildMetadataTests/test_test_runner.py",
-      "scope": "fixture-file",
-      "rule": "delay-import",
-      "context_sha256": "4d3cdde3d3f9d79fdfce4703ed81455473b8498d7ac1c14c6593fd9325651af3",
-      "category": "fixed-input",
-      "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow."
     },
     "1edc9cfb2a15c844f35884d69a6e731a1c4e42993aa0d25056788a694bf5821e": {
       "path": "hostd/src/rayhunter_source.rs",
@@ -1544,16 +1524,6 @@
       "reason": "One30s outer watchdog bounds reading a complete newline-terminated ReadyPipe message; readiness is established solely by actual framed data. Clock expiration fails infrastructure, never proves behavior under test.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root review of exact840 contexts approved after literal embedded-child import rationale correction; seven classified sites, five separately unresolved."
-    },
-    "60b3393bd65776ca6b176ffe11505ea2302cd3230212499aaa18270dc556658a": {
-      "path": "apps/macos/Tests/BuildMetadataTests/test_test_runner.py",
-      "scope": "fixture-file",
-      "rule": "delay-import",
-      "context_sha256": "4d3cdde3d3f9d79fdfce4703ed81455473b8498d7ac1c14c6593fd9325651af3",
-      "category": "fixed-input",
-      "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow."
     },
     "60cc29a26ef3672229f67d35176f62b6ca4cb3a53cbf3e3fe964e39dcdf81ce4": {
       "path": "scripts/tests/test_profile_macos.py",
@@ -4676,6 +4646,36 @@
       "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change. Strict UTF-8 and protocol name-capacity correction only; physical timing unchanged."
+    },
+    "97c4666d9a77ca7650ca5fbeaff60ebf7080d29bb1a366a5be1994c7472f3828": {
+      "path": "apps/macos/Tests/BuildMetadataTests/test_test_runner.py",
+      "scope": "fixture-file",
+      "rule": "delay-import",
+      "context_sha256": "2ea5e27062680c82fab7e355842319f559e19ebf570845d349a06f5fb9776ec0",
+      "category": "fixed-input",
+      "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow. Exact fixture-only synchronous signal handshake reviewed; timeout assertions and outer hang guards unchanged."
+    },
+    "dbe532ba8bd1a12f4a4d4054367559e4b3daa5b64c9bd5e682adfa744a42a9ca": {
+      "path": "apps/macos/Tests/BuildMetadataTests/test_test_runner.py",
+      "scope": "fixture-file",
+      "rule": "delay-import",
+      "context_sha256": "2ea5e27062680c82fab7e355842319f559e19ebf570845d349a06f5fb9776ec0",
+      "category": "fixed-input",
+      "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow. Exact fixture-only synchronous signal handshake reviewed; timeout assertions and outer hang guards unchanged."
+    },
+    "bd5c276aaad66060f8de570398079d8ec5b2aaeb3fb7f150f34614c17fd4b7c7": {
+      "path": "apps/macos/Tests/BuildMetadataTests/test_test_runner.py",
+      "scope": "fixture-file",
+      "rule": "delay-import",
+      "context_sha256": "2ea5e27062680c82fab7e355842319f559e19ebf570845d349a06f5fb9776ec0",
+      "category": "fixed-input",
+      "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow. Exact fixture-only synchronous signal handshake reviewed; timeout assertions and outer hang guards unchanged."
     }
   },
   "migration_baseline": {
