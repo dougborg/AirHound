@@ -11,6 +11,59 @@ use std::io;
 
 pub const MAX_LINE: usize = 4096;
 
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BleState {
+    Initializing,
+    Running,
+    Failed,
+}
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BleReason {
+    IngressMemory,
+    IngressMalformed,
+    IngressOversized,
+    IngressProtectedOverflow,
+    IngressReaderBufferTooSmall,
+    IngressMixedReadMode,
+    InitializationFailed,
+    ScanStartFailed,
+}
+impl BleReason {
+    pub fn health_reason(&self) -> &'static str {
+        match self {
+            Self::IngressMemory => "firmware_ble_ingress_memory",
+            Self::IngressMalformed => "firmware_ble_ingress_malformed",
+            Self::IngressOversized => "firmware_ble_ingress_oversized",
+            Self::IngressProtectedOverflow => "firmware_ble_ingress_protected_overflow",
+            Self::IngressReaderBufferTooSmall => "firmware_ble_ingress_reader_buffer_too_small",
+            Self::IngressMixedReadMode => "firmware_ble_ingress_mixed_read_mode",
+            Self::InitializationFailed => "firmware_ble_initialization_failed",
+            Self::ScanStartFailed => "firmware_ble_scan_start_failed",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct BleIngress {
+    pub reserved_bytes: u32,
+    pub queued_bytes: u32,
+    pub queued_packets: u32,
+    pub rejected_packets: u32,
+    pub rejected_reports: u32,
+    pub rejected_bytes: u32,
+    pub high_bytes: u32,
+    pub high_packets: u32,
+}
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct BleHealth {
+    pub state: BleState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<BleReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ingress: Option<BleIngress>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Record {
     pub value: Value,
@@ -38,6 +91,7 @@ pub enum Kind {
         version: String,
         uptime: u32,
         scanning: bool,
+        ble: Option<BleHealth>,
     },
     Stats,
     Evidence,
@@ -68,6 +122,11 @@ impl Record {
             if let Some(field) = self.value.get(*key) {
                 value[*key] = field.clone();
             }
+        }
+        if let Kind::Status { ble: Some(ble), .. } = &self.kind {
+            // Normalize only validated nested fields, preserving extensions solely
+            // in producer_record rather than promoting arbitrary producer values.
+            value["ble"] = serde_json::to_value(ble).expect("bounded BLE health serializes");
         }
         value["producer_record"] = self.value.clone();
         value["connection_generation"] = json!(self.connection_generation);
@@ -257,6 +316,10 @@ pub fn parse(line: &[u8]) -> io::Result<Option<Record>> {
                 version: text(&value, "version", 64)?.into(),
                 uptime: uint(&value, "uptime", u32::MAX.into())? as u32,
                 scanning: value["scanning"].as_bool().ok_or_else(invalid)?,
+                ble: value
+                    .get("ble")
+                    .map(|ble| serde_json::from_value(ble.clone()).map_err(|_| invalid()))
+                    .transpose()?,
             }
         }
         Some("stream_stats") => {
@@ -292,6 +355,38 @@ pub fn parse(line: &[u8]) -> io::Result<Option<Record>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_ble_health_is_bounded_and_legacy_remains_unknown() {
+        let mut status = json!({"type":"status","board":"fixture","version":"0.2.0","uptime":1,"scanning":true,"heap_free":3000});
+        let record = parse(status.to_string().as_bytes()).unwrap().unwrap();
+        assert!(matches!(record.kind, Kind::Status { ble: None, .. }));
+        status["ble"] = json!({"state":"failed","reason":"ingress_memory","ingress":{"reserved_bytes":500,"queued_bytes":300,"queued_packets":2,"rejected_packets":1,"rejected_reports":1,"rejected_bytes":50,"high_bytes":700,"high_packets":3},"extra":"unvalidated"});
+        let record = parse(status.to_string().as_bytes()).unwrap().unwrap();
+        let Kind::Status { ble: Some(ble), .. } = record.kind else {
+            panic!("missing health")
+        };
+        assert_eq!(ble.state, BleState::Failed);
+        assert_eq!(ble.ingress.as_ref().unwrap().reserved_bytes, 500);
+        assert!(serde_json::to_value(ble).unwrap().get("extra").is_none());
+        status["ble"]["ingress"]["queued_bytes"] = json!(u64::from(u32::MAX) + 1);
+        assert!(parse(status.to_string().as_bytes()).is_err());
+        for reason in [
+            "ingress_memory",
+            "ingress_malformed",
+            "ingress_oversized",
+            "ingress_protected_overflow",
+            "ingress_reader_buffer_too_small",
+            "ingress_mixed_read_mode",
+            "initialization_failed",
+            "scan_start_failed",
+        ] {
+            status["ble"] = json!({"state":"failed","reason":reason});
+            assert!(parse(status.to_string().as_bytes()).is_ok(), "{reason}");
+        }
+        status["ble"] = json!({"state":"unknown"});
+        assert!(parse(status.to_string().as_bytes()).is_err());
+    }
+
     #[test]
     fn bounded_prefixed_stream_validates_and_preserves_provenance() {
         let raw=br#"INFO - {"type":"wifi","mac":"02:00:00:00:00:01","ssid":"test","rssi":-48,"ch":6,"frame":"beacon","ts":42,"match":[]}"#;

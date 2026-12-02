@@ -1346,6 +1346,7 @@ mod tests {
 
     fn status(uptime: u32) -> crate::protocol::DeviceMessage<'static> {
         crate::protocol::DeviceMessage::Status {
+            ble: None,
             scanning: true,
             uptime,
             heap_free: 3448,

@@ -149,6 +149,13 @@ jobs:
       - run: cargo test --locked --lib --no-default-features
         env:
           RUSTUP_TOOLCHAIN: nightly
+      - name: Verify and test bounded HCI queue
+        run: |
+          python3 experiments/esp-radio-hci/check_source_lock.py
+          rustc --edition=2021 --test experiments/esp-radio-hci/queue.rs -o "$RUNNER_TEMP/airhound-hci-tests"
+          "$RUNNER_TEMP/airhound-hci-tests"
+        env:
+          RUSTUP_TOOLCHAIN: nightly
 
   clippy:
     runs-on: ubuntu-latest

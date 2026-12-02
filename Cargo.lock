@@ -667,7 +667,7 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 [[package]]
 name = "esp-alloc"
 version = "0.9.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "allocator-api2",
  "cfg-if",
@@ -682,7 +682,7 @@ dependencies = [
 [[package]]
 name = "esp-backtrace"
 version = "0.18.1"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "cfg-if",
  "document-features",
@@ -698,7 +698,7 @@ dependencies = [
 [[package]]
 name = "esp-bootloader-esp-idf"
 version = "0.4.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "cfg-if",
  "document-features",
@@ -714,7 +714,7 @@ dependencies = [
 [[package]]
 name = "esp-config"
 version = "0.6.1"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "document-features",
  "esp-metadata-generated",
@@ -726,7 +726,7 @@ dependencies = [
 [[package]]
 name = "esp-hal"
 version = "1.0.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "bitfield",
  "bitflags",
@@ -783,7 +783,7 @@ dependencies = [
 [[package]]
 name = "esp-hal-procmacros"
 version = "0.21.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "document-features",
  "object",
@@ -797,12 +797,12 @@ dependencies = [
 [[package]]
 name = "esp-metadata-generated"
 version = "0.3.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 
 [[package]]
 name = "esp-phy"
 version = "0.1.1"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "cfg-if",
  "document-features",
@@ -818,7 +818,7 @@ dependencies = [
 [[package]]
 name = "esp-println"
 version = "0.16.1"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "document-features",
  "esp-metadata-generated",
@@ -830,7 +830,7 @@ dependencies = [
 [[package]]
 name = "esp-radio"
 version = "0.17.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "allocator-api2",
  "bt-hci",
@@ -873,7 +873,7 @@ dependencies = [
 [[package]]
 name = "esp-radio-rtos-driver"
 version = "0.2.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "cfg-if",
  "esp-sync",
@@ -883,7 +883,7 @@ dependencies = [
 [[package]]
 name = "esp-riscv-rt"
 version = "0.13.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "document-features",
  "riscv",
@@ -893,7 +893,7 @@ dependencies = [
 [[package]]
 name = "esp-rom-sys"
 version = "0.1.3"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "cfg-if",
  "document-features",
@@ -903,7 +903,7 @@ dependencies = [
 [[package]]
 name = "esp-rtos"
 version = "0.2.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "allocator-api2",
  "cfg-if",
@@ -929,7 +929,7 @@ dependencies = [
 [[package]]
 name = "esp-sync"
 version = "0.1.1"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "cfg-if",
  "document-features",
@@ -2168,7 +2168,7 @@ dependencies = [
 [[package]]
 name = "xtensa-lx"
 version = "0.13.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "critical-section",
 ]
@@ -2176,7 +2176,7 @@ dependencies = [
 [[package]]
 name = "xtensa-lx-rt"
 version = "0.21.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "document-features",
  "xtensa-lx",
@@ -2186,7 +2186,7 @@ dependencies = [
 [[package]]
 name = "xtensa-lx-rt-proc-macros"
 version = "0.5.0"
-source = "git+https://github.com/esp-rs/esp-hal.git?branch=main#c8080c31e98f51730d66a664da79ba6d584094d4"
+source = "git+https://github.com/dougborg/esp-hal.git?rev=97de1f2e289c37f7318082b43311cebc4c479416#97de1f2e289c37f7318082b43311cebc4c479416"
 dependencies = [
  "proc-macro2",
  "quote",
