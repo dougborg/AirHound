@@ -1673,6 +1673,7 @@ async fn command_loop_recording(
                     uptime: start_time.elapsed().as_secs() as u32,
                     heap_free: 0,
                     ble_clients: 0,
+                    ble: None,
                     board: BOARD_NAME,
                     version: protocol::VERSION,
                 },
@@ -2910,6 +2911,7 @@ mod tests {
             uptime: 0,
             heap_free: 0,
             ble_clients: 0,
+            ble: None,
             board,
             version: "test",
         };

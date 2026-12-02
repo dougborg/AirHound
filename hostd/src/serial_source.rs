@@ -27,6 +27,8 @@ struct Stats {
     boot: u64,
     uptime: Option<u32>,
     producer: Option<Value>,
+    ble: Option<device_stream::BleHealth>,
+    scanning: Option<bool>,
 }
 impl Stats {
     fn status(&self, state: &str) -> ScanEvent {
@@ -36,13 +38,32 @@ impl Stats {
             "malformed_records":self.malformed,"oversized_lines":self.oversized,
             "paused_discarded_records":self.paused_discarded,"reconnect_attempts":self.reconnects,
             "connection_generation":self.connection,"boot_generation":self.boot,
-            "producer_counters":self.producer,"radio_loss":"unknown",
+            "producer_counters":self.producer,"ble":self.ble,"radio_loss":"unknown",
             "pause_scope":"host_ingestion_only", "device_radios_controlled":false
         }))
     }
 }
 fn health(control: &ScanControl, phase: Phase, reason: &'static str) {
     control.set_health(Scanner::Wifi, phase, reason);
+    control.set_health(Scanner::Ble, phase, reason);
+}
+
+fn project_ble(control: &ScanControl, ble: &device_stream::BleHealth, scanning: bool) {
+    use device_stream::BleState;
+    if !scanning && ble.state != BleState::Failed {
+        control.set_health(Scanner::Ble, Phase::Paused, "firmware_scanning_disabled");
+        return;
+    }
+    let (phase, reason) = match ble.state {
+        BleState::Initializing => (Phase::Initializing, "firmware_ble_initializing"),
+        BleState::Running => (Phase::Running, "firmware_ble_running"),
+        BleState::Failed => (
+            Phase::Unavailable,
+            ble.reason
+                .as_ref()
+                .map_or("firmware_ble_failed", |reason| reason.health_reason()),
+        ),
+    };
     control.set_health(Scanner::Ble, phase, reason);
 }
 
@@ -80,6 +101,8 @@ pub async fn scan(
                 stats.boot += 1;
                 stats.uptime = None;
                 stats.producer = None;
+                stats.ble = None;
+                stats.scanning = None;
                 control.set_receiver(Receiver {
                     firmware: None,
                     producer_identity: None,
@@ -186,6 +209,9 @@ async fn consume<R: AsyncRead + Unpin>(
                 if current.shutdown{return Ok(());}
                 line.clear();discard=true;
                 health(control,if current.enabled{Phase::Initializing}else{Phase::Paused},if current.enabled{"serial_waiting_for_records"}else{"serial_ingestion_paused_device_continues"});
+                if current.enabled {
+                    if let Some(ble) = &stats.ble { project_ble(control, ble, stats.scanning.unwrap_or(true)); }
+                }
                 control.set_receiver_availability(if current.enabled{"initializing"}else{"paused"});
                 let _=tx.send(stats.status(if current.enabled{"resuming"}else{"paused"})).await;
                 continue;
@@ -238,14 +264,42 @@ async fn consume<R: AsyncRead + Unpin>(
                     version,
                     uptime,
                     scanning,
+                    ble,
                 } => {
                     if stats.uptime.is_some_and(|old| *uptime < old) {
                         stats.boot += 1;
                         stats.producer = None;
+                        stats.ble = None;
+                        if current.enabled {
+                            health(
+                                control,
+                                Phase::Initializing,
+                                "firmware_new_boot_status_pending",
+                            );
+                        }
                     }
                     stats.uptime = Some(*uptime);
-                    if !scanning && current.enabled {
-                        health(control, Phase::Paused, "firmware_scanning_disabled");
+                    stats.scanning = Some(*scanning);
+                    if let Some(ble) = ble {
+                        stats.ble = Some(ble.clone());
+                    }
+                    if current.enabled {
+                        if !scanning {
+                            if stats.ble.is_none() {
+                                // Legacy status described global scanning; retain
+                                // its both-radio pause semantics when BLE is unknown.
+                                health(control, Phase::Paused, "firmware_scanning_disabled");
+                            } else {
+                                control.set_health(
+                                    Scanner::Wifi,
+                                    Phase::Paused,
+                                    "firmware_scanning_disabled",
+                                );
+                            }
+                        }
+                        if let Some(ble) = &stats.ble {
+                            project_ble(control, ble, stats.scanning.unwrap_or(true));
+                        }
                     }
                     control.set_receiver(Receiver {
                         firmware: None,
@@ -287,15 +341,24 @@ async fn consume<R: AsyncRead + Unpin>(
                 continue;
             }
             if record.observation() {
-                control.set_health(
-                    if matches!(record.kind, Kind::Wifi { .. }) {
-                        Scanner::Wifi
-                    } else {
-                        Scanner::Ble
-                    },
-                    Phase::Running,
-                    "serial_observations_received_device_managed",
-                );
+                // A queued BLE observation cannot erase an explicitly reported
+                // firmware failure; recovery needs explicit status or a new boot.
+                if !matches!(record.kind, Kind::Ble { .. })
+                    || !stats
+                        .ble
+                        .as_ref()
+                        .is_some_and(|ble| ble.state == device_stream::BleState::Failed)
+                {
+                    control.set_health(
+                        if matches!(record.kind, Kind::Wifi { .. }) {
+                            Scanner::Wifi
+                        } else {
+                            Scanner::Ble
+                        },
+                        Phase::Running,
+                        "serial_observations_received_device_managed",
+                    );
+                }
                 control.set_receiver_availability("available");
                 let event = ScanEvent::Firmware {
                     record,
@@ -332,6 +395,97 @@ mod tests {
     use std::future::Future;
     use tokio::io::AsyncWriteExt;
     const WIFI:&[u8]=b"{\"type\":\"wifi\",\"mac\":\"02:00:00:00:00:01\",\"ssid\":\"test\",\"rssi\":-40,\"ch\":1,\"frame\":\"beacon\",\"ts\":1}\n";
+    fn firmware_status(uptime: u32, ble: Option<Value>) -> Value {
+        let mut status = json!({"type":"status","board":"fixture","version":"0.2.0","uptime":uptime,"scanning":true,"heap_free":3000});
+        if let Some(ble) = ble {
+            status["ble"] = ble;
+        }
+        status
+    }
+
+    async fn read_fixture(records: &[Value]) -> (ScanControl, Stats) {
+        crate::test_support::manual_time(async {
+            let bytes: Vec<u8> = records
+                .iter()
+                .flat_map(|value| format!("{value}\n").into_bytes())
+                .collect();
+            let mut input = bytes.as_slice();
+            let (tx, _rx) = mpsc::channel(32);
+            let control = ScanControl::new(true);
+            let mut stats = Stats::default();
+            let error = consume(&mut input, "fixture", &tx, &control, &mut stats)
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+            assert_eq!(stats.malformed, 0);
+            (control, stats)
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn explicit_ble_failure_does_not_fail_wifi_or_lose_to_queued_observations() {
+        let wifi: Value = serde_json::from_slice(WIFI).unwrap();
+        let ble = json!({"type":"ble","mac":"02:00:00:00:00:02","name":"fixture","rssi":-40,"mfr":0,"ts":1});
+        let failed = firmware_status(
+            20,
+            Some(json!({"state":"failed","reason":"ingress_memory"})),
+        );
+        let (control, stats) = read_fixture(&[wifi.clone(), failed.clone(), ble.clone()]).await;
+        assert_eq!(control.health().wifi.state, Phase::Running);
+        assert_eq!(control.health().ble.state, Phase::Unavailable);
+        assert_eq!(control.health().ble.reason, "firmware_ble_ingress_memory");
+        assert!(matches!(
+            stats.ble.unwrap().state,
+            device_stream::BleState::Failed
+        ));
+        let (control, _) = read_fixture(&[wifi, ble, failed]).await;
+        assert_eq!(control.health().wifi.state, Phase::Running);
+        assert_eq!(control.health().ble.state, Phase::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn ble_recovery_requires_explicit_status_or_new_boot_not_missing_field() {
+        let failed = firmware_status(
+            20,
+            Some(json!({"state":"failed","reason":"scan_start_failed"})),
+        );
+        let (control, _) = read_fixture(&[failed.clone(), firmware_status(21, None)]).await;
+        assert_eq!(control.health().ble.state, Phase::Unavailable);
+        let (control, _) = read_fixture(&[
+            failed.clone(),
+            firmware_status(22, Some(json!({"state":"running"}))),
+        ])
+        .await;
+        assert_eq!(control.health().ble.state, Phase::Running);
+        let (control, stats) = read_fixture(&[failed, firmware_status(1, None)]).await;
+        assert_eq!(control.health().ble.state, Phase::Initializing);
+        assert!(stats.ble.is_none());
+        let (control, _) = read_fixture(&[firmware_status(1, None)]).await;
+        assert_eq!(control.health().ble.state, Phase::Initializing);
+    }
+
+    #[tokio::test]
+    async fn legacy_scanning_false_pauses_both_without_erasing_explicit_ble_failure() {
+        let ble = json!({"type":"ble","mac":"02:00:00:00:00:02","name":"fixture","rssi":-40,"mfr":0,"ts":1});
+        let mut stopped = firmware_status(20, None);
+        stopped["scanning"] = json!(false);
+        let (control, _) = read_fixture(&[ble, stopped.clone()]).await;
+        assert_eq!(control.health().wifi.state, Phase::Paused);
+        assert_eq!(control.health().ble.state, Phase::Paused);
+        stopped["ble"] = json!({"state":"running"});
+        let (control, _) = read_fixture(&[stopped.clone()]).await;
+        assert_eq!(control.health().wifi.state, Phase::Paused);
+        assert_eq!(control.health().ble.state, Phase::Paused);
+        stopped["ble"] = json!({"state":"failed","reason":"ingress_mixed_read_mode"});
+        let (control, _) = read_fixture(&[stopped]).await;
+        assert_eq!(control.health().wifi.state, Phase::Paused);
+        assert_eq!(
+            control.health().ble.reason,
+            "firmware_ble_ingress_mixed_read_mode"
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn no_valid_records_timeout_has_typed_cause_at_deadline() {
         let (_writer, mut reader) = tokio::io::duplex(128);
@@ -548,10 +702,19 @@ mod tests {
             {
                 let mut reader =
                     Box::pin(consume(&mut input, "fixture", &tx, &control, &mut stats));
+                let failed = firmware_status(
+                    20,
+                    Some(json!({"state":"failed","reason":"ingress_memory"})),
+                );
+                writer
+                    .write_all(format!("{failed}\n").as_bytes())
+                    .await
+                    .unwrap();
                 writer.write_all(WIFI).await.unwrap();
                 pending(reader.as_mut()).await;
                 assert!(std::iter::from_fn(|| rx.try_recv().ok())
                     .any(|event| matches!(event, ScanEvent::Firmware { .. })));
+                assert_eq!(control.health().ble.state, Phase::Unavailable);
                 control.store(false, std::sync::atomic::Ordering::Relaxed);
                 pending(reader.as_mut()).await;
                 assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
@@ -569,6 +732,8 @@ mod tests {
                 assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
                     |event| matches!(event, ScanEvent::FirmwareStatus(v) if v["state"]=="resuming")
                 ));
+                assert_eq!(control.health().ble.state, Phase::Unavailable);
+                assert_eq!(control.health().ble.reason, "firmware_ble_ingress_memory");
                 writer.write_all(b"\n").await.unwrap();
                 writer.write_all(WIFI).await.unwrap();
                 pending(reader.as_mut()).await;

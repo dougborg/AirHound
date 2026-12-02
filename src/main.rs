@@ -58,6 +58,53 @@ use protocol::{DeviceMessage, HostCommand, MacString, MsgBuffer, VERSION};
 use scanner::{BleEvent, ScanEvent, WiFiEvent};
 use watchlist::Watchlist;
 
+// BLE health is independent of the Wi-Fi scanning control. A failed radio
+// cannot be relabeled running by a late completion from a cancelled startup.
+static BLE_HEALTH: airhound::ble_health::Latch = airhound::ble_health::Latch::new();
+
+fn report_ble_failure(failure: airhound::ble_health::Failure) {
+    BLE_HEALTH.fail(failure);
+    publish_health_record(
+        airhound::health_output::Record::Status,
+        (Instant::now().as_millis() / 1000) as u32,
+    );
+}
+
+#[cfg(feature = "m5stickc")]
+fn ingress_failure() -> Option<airhound::ble_health::Failure> {
+    use airhound::ble_health::Failure;
+    use esp_radio::ble::RxIngressFault;
+    esp_radio::ble::ingress_status()
+        .fault
+        .map(|fault| match fault {
+            RxIngressFault::Malformed => Failure::IngressMalformed,
+            RxIngressFault::Oversized => Failure::IngressOversized,
+            RxIngressFault::ProtectedOverflow => Failure::IngressProtectedOverflow,
+            RxIngressFault::ReaderBufferTooSmall => Failure::IngressReaderBufferTooSmall,
+            RxIngressFault::MixedReadMode => Failure::IngressMixedReadMode,
+        })
+}
+
+fn ble_health() -> airhound::ble_health::BleHealth {
+    #[cfg(feature = "m5stickc")]
+    let ingress = {
+        let status = esp_radio::ble::ingress_status();
+        Some(airhound::ble_health::Ingress {
+            reserved_bytes: status.reserved_bytes as u32,
+            queued_bytes: status.bytes as u32,
+            queued_packets: status.packets as u32,
+            rejected_packets: status.counters.rejected_packets,
+            rejected_reports: status.counters.rejected_reports,
+            rejected_bytes: status.counters.rejected_bytes,
+            high_bytes: status.counters.high_bytes as u32,
+            high_packets: status.counters.high_packets as u32,
+        })
+    };
+    #[cfg(not(feature = "m5stickc"))]
+    let ingress = None;
+    airhound::ble_health::BleHealth::from_code(BLE_HEALTH.code(), ingress)
+}
+
 // ── BLE GATT server definition ──────────────────────────────────────
 //
 // Moved from comm.rs — proc macros depend on trouble-host which is
@@ -430,10 +477,7 @@ async fn main(spawner: embassy_executor::Spawner) {
     // (especially on ESP32-S3).
 
     let connector =
-        esp_radio::ble::controller::BleConnector::new(peripherals.BT, Default::default())
-            .expect("BLE connector init failed");
-
-    log::info!("BLE connector initialized");
+        esp_radio::ble::controller::BleConnector::new(peripherals.BT, Default::default());
 
     // ── WiFi sniffer initialization ─────────────────────────────────────
 
@@ -445,8 +489,7 @@ async fn main(spawner: embassy_executor::Spawner) {
     wifi_controller
         .set_mode(esp_radio::wifi::WifiMode::Station)
         .expect("WiFi station mode failed");
-    wifi_controller
-        .start_async()
+    airhound::ble_health::startup_poll(wifi_controller.start_async())
         .await
         .expect("WiFi start failed");
 
@@ -454,6 +497,41 @@ async fn main(spawner: embassy_executor::Spawner) {
     sniffer.set_receive_cb(wifi_sniffer_callback);
     // Keep capture disabled through BLE host/GATT initialization. The scanner
     // future enables WiFi only after the BLE host accepts its scan request.
+
+    let connector = match connector {
+        Ok(connector) => connector,
+        Err(error) => {
+            let failure = match error {
+                #[cfg(feature = "m5stickc")]
+                esp_radio::ble::controller::BleInitError::IngressMemory => {
+                    airhound::ble_health::Failure::IngressMemory
+                }
+                _ => airhound::ble_health::Failure::InitializationFailed,
+            };
+            report_ble_failure(failure);
+            log::error!(
+                "BLE initialization failed: {:?}; WiFi capture continues",
+                error
+            );
+            match sniffer.set_promiscuous_mode(true) {
+                Ok(()) => {
+                    if let Err(error) = spawner.spawn(wifi_channel_hop_task()) {
+                        log::error!("WiFi channel task unavailable: {:?}", error);
+                    }
+                }
+                Err(error) => {
+                    log::error!("WiFi capture unavailable: {:?}; UI/UART retained", error)
+                }
+            }
+            // Retain Wi-Fi ownership and let the other executor tasks run.
+            core::future::pending::<()>().await;
+            drop(wifi_controller);
+            return;
+        }
+    };
+    log::info!("BLE connector initialized");
+    let wifi_started = Cell::new(false);
+    let ble_terminal = Signal::<CriticalSectionRawMutex, ()>::new();
 
     // An always-ready HCI backlog must not monopolize the executor and fill
     // SCAN_CHANNEL before filter_task gets a turn. No scan policy change.
@@ -493,121 +571,161 @@ async fn main(spawner: embassy_executor::Spawner) {
     //   2. BLE scanner (starts scan, keeps session alive)
     //   3. GATT server (advertise, accept connections, send notifications)
 
-    let _ = embassy_futures::join::join3(
-        // ── Runner: drives the BLE stack ────────────────────────────────
-        async {
-            loop {
-                if let Err(e) = runner.run_with_handler(&scan_handler).await {
-                    log::error!("BLE runner error: {:?}", e);
-                    Timer::after(Duration::from_secs(1)).await;
-                }
-            }
-        },
-        // ── Scanner: start BLE scan and keep session alive ──────────────
-        async {
-            let mut scanner = trouble_host::scan::Scanner::new(central);
-            let config = ScanConfig::default();
-
-            // The library's legacy scan enables controller duplicate filtering.
-            // Keep reporting repeated advertisements for fresh RSSI/time evidence
-            // across recordings without restarting the autonomous radio session.
-            let session = match airhound::ble_scan_control::start_continuous_scan(
-                scanner.scan(&config).await,
-                |command| stack.command(command),
-            )
-            .await
-            {
-                Ok(session) => session,
-                Err(e) => {
-                    log::error!("BLE continuous scan failed to start: {:?}", e);
-                    return;
-                }
-            };
-
-            sniffer
-                .set_promiscuous_mode(true)
-                .expect("Promiscuous mode failed");
-            spawner.spawn(wifi_channel_hop_task()).unwrap();
-            log::info!("WiFi sniffer initialized in promiscuous mode");
-            log::info!("BLE scan started (active, continuous, duplicate filtering disabled)");
-            log::info!("Radio capture ready: ms={}", Instant::now().as_millis());
-            // Reports flow through ScanEventHandler on the runner. Retain the
-            // RAII session until cancellation without an otherwise idle timer.
-            airhound::ble_scan_control::retain_scan_session(session).await;
-        },
-        // ── GATT server: advertise, connect, notify ─────────────────────
-        async {
-            loop {
-                // Build advertisement data
-                let mut adv_data = [0u8; 31];
-                let adv_len = match AdStructure::encode_slice(
-                    &[
-                        AdStructure::Flags(LE_GENERAL_DISCOVERABLE | BR_EDR_NOT_SUPPORTED),
-                        AdStructure::CompleteLocalName(comm::BLE_ADV_NAME.as_bytes()),
-                    ],
-                    &mut adv_data[..],
-                ) {
-                    Ok(len) => len,
-                    Err(e) => {
-                        log::error!("Ad encode error: {:?}", e);
-                        Timer::after(Duration::from_secs(5)).await;
-                        continue;
+    airhound::ble_health::until_terminal(
+        embassy_futures::join::join3(
+            // ── Runner: drives the BLE stack ────────────────────────────────
+            async {
+                loop {
+                    if let Err(e) = runner.run_with_handler(&scan_handler).await {
+                        #[cfg(feature = "m5stickc")]
+                        if let Some(failure) = ingress_failure() {
+                            report_ble_failure(failure);
+                            log::error!("BLE ingress failed: {:?}; no automatic retry", failure);
+                            ble_terminal.signal(());
+                            core::future::pending::<()>().await;
+                        }
+                        log::error!("BLE runner error: {:?}", e);
+                        Timer::after(Duration::from_secs(1)).await;
                     }
-                };
+                }
+            },
+            // ── Scanner: start BLE scan and keep session alive ──────────────
+            async {
+                let mut scanner = trouble_host::scan::Scanner::new(central);
+                let config = ScanConfig::default();
 
-                // Start advertising
-                let advertiser = match peripheral
-                    .advertise(
-                        &Default::default(),
-                        Advertisement::ConnectableScannableUndirected {
-                            adv_data: &adv_data[..adv_len],
-                            scan_data: &[],
-                        },
-                    )
-                    .await
+                // The library's legacy scan enables controller duplicate filtering.
+                // Keep reporting repeated advertisements for fresh RSSI/time evidence
+                // across recordings without restarting the autonomous radio session.
+                let session = match airhound::ble_scan_control::start_continuous_scan(
+                    scanner.scan(&config).await,
+                    |command| stack.command(command),
+                )
+                .await
                 {
-                    Ok(adv) => adv,
+                    Ok(session) => session,
                     Err(e) => {
-                        log::error!("BLE advertise error: {:?}", e);
-                        Timer::after(Duration::from_secs(5)).await;
-                        continue;
+                        #[cfg(feature = "m5stickc")]
+                        let failure = ingress_failure()
+                            .unwrap_or(airhound::ble_health::Failure::ScanStartFailed);
+                        #[cfg(not(feature = "m5stickc"))]
+                        let failure = airhound::ble_health::Failure::ScanStartFailed;
+                        report_ble_failure(failure);
+                        log::error!("BLE continuous scan failed to start: {:?}", e);
+                        ble_terminal.signal(());
+                        return;
                     }
                 };
 
-                log::info!("BLE advertising as '{}'", comm::BLE_ADV_NAME);
+                sniffer
+                    .set_promiscuous_mode(true)
+                    .expect("Promiscuous mode failed");
+                spawner.spawn(wifi_channel_hop_task()).unwrap();
+                wifi_started.set(true);
+                BLE_HEALTH.running();
+                log::info!("WiFi sniffer initialized in promiscuous mode");
+                log::info!("BLE scan started (active, continuous, duplicate filtering disabled)");
+                log::info!("Radio capture ready: ms={}", Instant::now().as_millis());
+                // Reports flow through ScanEventHandler on the runner. Retain the
+                // RAII session until cancellation without an otherwise idle timer.
+                airhound::ble_scan_control::retain_scan_session(session).await;
+            },
+            // ── GATT server: advertise, connect, notify ─────────────────────
+            async {
+                loop {
+                    // Build advertisement data
+                    let mut adv_data = [0u8; 31];
+                    let adv_len = match AdStructure::encode_slice(
+                        &[
+                            AdStructure::Flags(LE_GENERAL_DISCOVERABLE | BR_EDR_NOT_SUPPORTED),
+                            AdStructure::CompleteLocalName(comm::BLE_ADV_NAME.as_bytes()),
+                        ],
+                        &mut adv_data[..],
+                    ) {
+                        Ok(len) => len,
+                        Err(e) => {
+                            log::error!("Ad encode error: {:?}", e);
+                            Timer::after(Duration::from_secs(5)).await;
+                            continue;
+                        }
+                    };
 
-                // Wait for a central to connect
-                let conn = match advertiser.accept().await {
-                    Ok(c) => c,
-                    Err(e) => {
-                        log::error!("BLE accept error: {:?}", e);
-                        continue;
+                    // Start advertising
+                    let advertiser = match peripheral
+                        .advertise(
+                            &Default::default(),
+                            Advertisement::ConnectableScannableUndirected {
+                                adv_data: &adv_data[..adv_len],
+                                scan_data: &[],
+                            },
+                        )
+                        .await
+                    {
+                        Ok(adv) => adv,
+                        Err(e) => {
+                            log::error!("BLE advertise error: {:?}", e);
+                            Timer::after(Duration::from_secs(5)).await;
+                            continue;
+                        }
+                    };
+
+                    log::info!("BLE advertising as '{}'", comm::BLE_ADV_NAME);
+
+                    // Wait for a central to connect
+                    let conn = match advertiser.accept().await {
+                        Ok(c) => c,
+                        Err(e) => {
+                            log::error!("BLE accept error: {:?}", e);
+                            continue;
+                        }
+                    };
+
+                    let gatt_conn = match conn.with_attribute_server(&server) {
+                        Ok(gc) => gc,
+                        Err(e) => {
+                            log::error!("GATT setup error: {:?}", e);
+                            continue;
+                        }
+                    };
+
+                    log::info!("BLE client connected");
+                    BLE_CLIENTS.fetch_add(1, Ordering::Relaxed);
+
+                    // Handle the connection until disconnect
+                    handle_gatt_connection(&gatt_conn, &server).await;
+
+                    BLE_CLIENTS.fetch_sub(1, Ordering::Relaxed);
+                    while BLE_OUTPUT_CHANNEL.try_receive().is_ok() {
+                        BLE_OUTPUT_DROPS.fetch_add(1, Ordering::Relaxed);
                     }
-                };
-
-                let gatt_conn = match conn.with_attribute_server(&server) {
-                    Ok(gc) => gc,
-                    Err(e) => {
-                        log::error!("GATT setup error: {:?}", e);
-                        continue;
-                    }
-                };
-
-                log::info!("BLE client connected");
-                BLE_CLIENTS.fetch_add(1, Ordering::Relaxed);
-
-                // Handle the connection until disconnect
-                handle_gatt_connection(&gatt_conn, &server).await;
-
-                BLE_CLIENTS.fetch_sub(1, Ordering::Relaxed);
-                while BLE_OUTPUT_CHANNEL.try_receive().is_ok() {
-                    BLE_OUTPUT_DROPS.fetch_add(1, Ordering::Relaxed);
+                    log::info!("BLE client disconnected, re-advertising");
                 }
-                log::info!("BLE client disconnected, re-advertising");
-            }
-        },
+            },
+        ),
+        ble_terminal.wait(),
     )
     .await;
+    // Cancelling BLE sibling futures does not tear down the SDK controller.
+    // Keep stack/controller ownership alive: no automatic reset or retry.
+    let drained = airhound::ble_health::clear_clients_and_drain(&BLE_CLIENTS, || {
+        BLE_OUTPUT_CHANNEL.try_receive().is_ok()
+    });
+    let _ = BLE_OUTPUT_DROPS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+        Some(count.saturating_add(drained))
+    });
+    if !wifi_started.get() {
+        match sniffer.set_promiscuous_mode(true) {
+            Ok(()) => {
+                if let Err(error) = spawner.spawn(wifi_channel_hop_task()) {
+                    log::error!("WiFi channel task unavailable: {:?}", error);
+                }
+            }
+            Err(error) => log::error!("WiFi capture unavailable: {:?}; UI/UART retained", error),
+        }
+    }
+    core::future::pending::<()>().await;
+    core::hint::black_box(&stack);
+    drop(wifi_controller);
 }
 
 /// Handle a GATT connection: forward output messages as notifications
@@ -1161,6 +1279,7 @@ fn publish_health_record(record: airhound::health_output::Record, uptime_secs: u
     use airhound::health_output::Record;
     let msg = match record {
         Record::Status => DeviceMessage::Status {
+            ble: Some(ble_health()),
             scanning: SCANNING.load(Ordering::Relaxed),
             uptime: uptime_secs,
             heap_free: memory::internal_free() as u32,
@@ -1250,6 +1369,7 @@ async fn command_task() {
         if is_status_request {
             let uptime_secs = (Instant::now().as_millis() / 1000) as u32;
             let msg = DeviceMessage::Status {
+                ble: Some(ble_health()),
                 scanning: SCANNING.load(Ordering::Relaxed),
                 uptime: uptime_secs,
                 heap_free: memory::internal_free() as u32,
