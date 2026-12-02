@@ -7,6 +7,32 @@ use esp_hal::{uart::UartTx, Blocking};
 
 use crate::{LOG_CHANNEL, OUTPUT_DROPS, SERIALIZE_ERRORS};
 
+// The pinned HAL keeps this NOLOAD RTC slow-memory section across supported
+// warm resets. All bit patterns are valid for [u32; 4]. Power loss, ROM startup,
+// flashing, or layout changes can erase/invalidate it; absence is inconclusive.
+struct RetainedMarker([AtomicU32; 4]);
+// SAFETY: AtomicU32 has the same bit validity as u32; every retained pattern is
+// accepted as storage, and the complete marker is validated before use.
+unsafe impl esp_hal::Persistable for RetainedMarker {}
+
+#[esp_hal::ram(unstable(rtc_slow, persistent))]
+static FATAL_MARKER: RetainedMarker = RetainedMarker([const { AtomicU32::new(0) }; 4]);
+
+pub fn report_boot_evidence() {
+    // Called once before RTOS/radio startup. Consume before logging so a later
+    // reset cannot attribute an old valid marker to another boot.
+    let words = core::array::from_fn(|index| FATAL_MARKER.0[index].load(Ordering::Relaxed));
+    FATAL_MARKER.0[0].store(0, Ordering::Relaxed);
+    log::info!(
+        "Firmware evidence: revision={} dirty={} reset_pro={:?} reset_app={:?} prior_fatal_hook={}",
+        env!("AIRHOUND_FIRMWARE_REVISION"),
+        env!("AIRHOUND_FIRMWARE_DIRTY"),
+        esp_hal::rtc_cntl::reset_reason(esp_hal::system::Cpu::ProCpu),
+        esp_hal::rtc_cntl::reset_reason(esp_hal::system::Cpu::AppCpu),
+        airhound::fatal_marker::valid(words),
+    );
+}
+
 static RUNTIME: AtomicBool = AtomicBool::new(false);
 pub static PANICKED: AtomicBool = AtomicBool::new(false);
 pub static LOG_DROPS: AtomicU32 = AtomicU32::new(0);
@@ -113,8 +139,21 @@ pub fn step(
 /// A partial ordinary line is abandoned, never resumed after the backtrace.
 #[no_mangle]
 pub extern "Rust" fn custom_pre_backtrace() {
+    retain_fatal_marker();
     // Deliberately never release: the panic handler never returns. This also
     // prevents a runtime writer on another core from continuing after handoff.
     let _token = unsafe { critical_section::acquire() };
     PANICKED.store(true, Ordering::Relaxed);
+}
+
+// Keep the diagnostic write independent of the legacy fatal UART lock. Identical
+// concurrent writers are harmless; interrupted writes may produce a false
+// negative, never a partially valid payload. No flash-backed data is accessed.
+#[esp_hal::ram]
+fn retain_fatal_marker() {
+    FATAL_MARKER.0[0].store(0, Ordering::Relaxed);
+    FATAL_MARKER.0[1].store(airhound::fatal_marker::VERSION, Ordering::Relaxed);
+    FATAL_MARKER.0[2].store(!airhound::fatal_marker::VERSION, Ordering::Relaxed);
+    FATAL_MARKER.0[3].store(!airhound::fatal_marker::COMMIT, Ordering::Relaxed);
+    FATAL_MARKER.0[0].store(airhound::fatal_marker::COMMIT, Ordering::SeqCst);
 }

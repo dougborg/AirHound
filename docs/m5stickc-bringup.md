@@ -232,3 +232,33 @@ its success did not establish enough margin for subsequent firmware. Missing, du
 It does not measure task-stack high-water marks or prove worst-case stack use;
 those runtime checks remain #153. The regression tests use the actual working
 and failed image boundaries rather than mirroring the threshold calculation.
+
+### Diagnostic boot evidence (December 2026)
+
+The M5 boot log now reports the source revision and working-tree state, reset
+reasons for both cores, and whether a valid retained fatal-hook marker was found.
+Unknown Git metadata is reported as unknown. This is diagnostic output; the
+existing firmware version and observation protocol are unchanged.
+
+The marker uses 16 bytes of RTC slow memory, a versioned fixed payload and its
+complements, and a commit word written last using atomic stores. It is recorded
+before the existing fatal UART ownership lock, without allocation, logging,
+flash writes, or a new lock. The writer resides in IRAM. The pinned HAL's
+persistent section is NOLOAD and is cleared on unknown/power-on reset; retention
+on other reset paths still depends on the hardware and bootloader. At startup,
+the marker is read and invalidated before reporting it, preventing repeated
+attribution to subsequent boots. An interrupted write or corrupt payload is
+rejected. It identifies an earlier fatal-hook invocation, not its cause or time.
+
+A missing marker does **not** establish a healthy prior run. Power loss, firmware
+replacement, an interrupted write, a hang that never invokes the panic hook,
+or failure before reaching that hook can leave no evidence. Although the marker
+writer is in IRAM, upstream panic entry is not guaranteed safe with flash cache
+disabled. Old firmware cannot retroactively leave this marker. The recorded
+reset reason describes the reset that started this boot; a deliberate diagnostic
+reset does not by itself identify what caused the preceding freeze.
+
+This change does not enable a watchdog, alter HCI queues, reset on silence, or
+claim to fix the intermittent button/UART freeze. Preserve the previous flash
+image and build evidence before applying a reviewed diagnostic build, then retain
+boot logs and test button/stream continuity during and after a bounded reader.

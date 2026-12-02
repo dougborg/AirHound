@@ -28,6 +28,7 @@ pub mod comm;
 pub mod defaults;
 #[cfg(any(feature = "m5stickc", test))]
 pub mod display_render;
+pub mod fatal_marker;
 pub mod filter;
 #[cfg(any(feature = "firmware", test))]
 pub mod health_output;

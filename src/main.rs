@@ -308,6 +308,9 @@ async fn main(spawner: embassy_executor::Spawner) {
     };
 
     #[cfg(feature = "m5stickc")]
+    serial_console::report_boot_evidence();
+
+    #[cfg(feature = "m5stickc")]
     memory::init(peripherals.PSRAM);
     #[cfg(not(feature = "m5stickc"))]
     memory::init();
