@@ -5,8 +5,10 @@
 
 AirHound is a Rust toolkit for observing nearby WiFi and Bluetooth devices and
 matching their advertisements against device signatures. It includes ESP32
-firmware, a macOS/Linux desktop CLI, a portable `no_std` detection library, and
-versioned observation and signature formats.
+firmware, a shared Rust capture service and macOS/Linux CLI, a native macOS app,
+a portable `no_std` detection library, and versioned observation and signature
+formats. The service records observations in SQLite; clients present discovery,
+capture status and saved data.
 
 **A signature match is a lead, not confirmed device identity.** Vendor prefixes,
 standard BLE services and names can belong to unrelated devices. Observed address
@@ -19,11 +21,11 @@ same physical device.
 | --- | --- | --- |
 | Run a portable detector | [ESP32 firmware](docs/firmware.md) | M5StickC Plus2 and XIAO ESP32-S3; [M5 controls](docs/m5-controls.md) |
 | Scan from macOS or Linux | [Desktop CLI](hostd/README.md) | Native BLE/WiFi, WiGLE CSV, NDJSON and optional gpsd location |
-| Browse recordings and inventory devices on macOS | [Native macOS app](apps/macos/README.md) | Source-built SwiftUI app; live capture control pending |
-| Inspect a running backend | [Shared service and CLI](docs/shared-backend-api.md), [TUI](clients/tui/README.md), [MCP](clients/mcp/README.md) | Local status, device inventory and session validation; live run controls pending |
+| Control capture and browse recordings on macOS | [Native macOS app](apps/macos/README.md) | Source-built SwiftUI preview; service-owned recording controls, saved setups and live/saved observations |
+| Control or inspect a running backend | [Shared service and CLI](docs/shared-backend-api.md), [TUI](clients/tui/README.md), [MCP](clients/mcp/README.md) | CLI capture/history commands; TUI and MCP currently expose passive inventory/status/validation |
 | Use an external receiver | [Receivers and drivers](drivers/README.md) | CatSniffer/Sniffle BLE capture and experimental ALFA MT7610U integration |
 | Use Flipper with AWOK Marauder | [Setup and verified test status](docs/flipper-marauder.md) | Stock firmware/GPIO control tested; AirHound live capture integration pending |
-| Develop the Flipper companion | [Flipper prototype](companions/flipper/README.md) | Host-tested receiver and synthetic API87.1 FAP; no live UART yet |
+| Develop the Flipper companion | [Flipper prototype](companions/flipper/README.md) | Parser/synthetic FAP plus a separate experimental UART capture diagnostic; dated acceptance in the guide |
 | Work on detection logic | [Shared core and source layout](src/README.md) | Parsing, signatures, rule evidence and alert policy |
 | Improve signatures | [Signature packs](signatures/README.md) | Canonical production pack, research candidates and admission policy |
 | Consume observations or send commands | [Schemas](schemas/README.md) | Firmware/desktop contracts, examples and transport limits |
@@ -33,10 +35,18 @@ same physical device.
 The [documentation index](docs/README.md) groups the detailed guides by task.
 The [repository map](docs/repository-layout.md) explains component build roots,
 toolchains, generated files and licensing boundaries.
-The [native macOS app](apps/macos/README.md) can browse recordings and passively
-inventory devices; live capture control is pending. The separate `hostd` macOS
-`.app` supplies permission identity for the CLI. `hostd` does not yet ingest M5/XIAO serial or BLE GATT streams. A separate
-consumer can use the [firmware streaming contract](docs/firmware-streaming.md).
+The [native macOS app](apps/macos/README.md) controls Start/Pause/Resume/Finish
+through the Rust service and browses live and saved observations. Closing the GUI
+leaves service-owned capture running. The separate `hostd` macOS `.app` supplies
+permission identity for the standalone CLI. An explicit
+[`airhound_serial` receiver](docs/airhound-serial-source.md) ingests firmware
+observations; BLE GATT host ingestion remains separate work. Serial Pause pauses
+host ingestion, not the device radio. See the
+[firmware streaming contract](docs/firmware-streaming.md) for producer semantics.
+
+Source support is not hardware acceptance. Review the [app acceptance record](apps/macos/ACCEPTANCE.md)
+and [attached-hardware ledger](docs/attached-hardware-validation.md) for dated tests
+and remaining limits, including M5 reliability and experimental ALFA recovery.
 
 AirHound observes and detects; it does not implement authentication attacks,
 deauthentication or packet flooding. Observation is not always radio-silent:
