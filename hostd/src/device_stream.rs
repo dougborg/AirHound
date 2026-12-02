@@ -304,6 +304,36 @@ mod tests {
         assert!(parse(br#"{"type":"future","x":1}"#).unwrap().is_none());
     }
     #[test]
+    fn corrupted_ble_records_are_rejected_even_when_json_is_valid() {
+        // Sanitized shapes from adjacent damaged records in a physical capture.
+        // JSON syntax alone cannot establish an observation's integrity.
+        let damaged =
+            br#"{"type":"ble","mac":"02:00:00:00:00:01","name":"","rssi":-61,"mfr":18502977}"#;
+        assert!(serde_json::from_slice::<Value>(damaged).is_ok());
+        assert!(parse(damaged).is_err());
+        let mut value: Value = serde_json::from_slice(damaged).unwrap();
+        value["ts"] = json!(1062963);
+        assert!(
+            parse(value.to_string().as_bytes()).is_err(),
+            "manufacturer exceeds u16"
+        );
+        value["mfr"] = json!(1850);
+        value.as_object_mut().unwrap().remove("ts");
+        assert!(
+            parse(value.to_string().as_bytes()).is_err(),
+            "timestamp is required"
+        );
+        let spliced = br#"{"type":"ble","mac":"02:00:00:00:00:01","name"00:00:00:00","name":"fixture","rssi":-61,"mfr":0,"match":[],"ts":1062963}"#;
+        assert!(parse(spliced).is_err());
+    }
+
+    #[test]
+    fn legacy_ble_without_match_remains_accepted() {
+        let legacy = br#"{"type":"ble","mac":"02:00:00:00:00:01","name":"","rssi":-61,"mfr":1850,"ts":1062963}"#;
+        assert!(parse(legacy).unwrap().unwrap().observation());
+    }
+
+    #[test]
     fn producer_extensions_cannot_inject_host_metadata() {
         let mut input = json!({"type":"wifi","mac":"02:00:00:00:00:01","ssid":"fixture","rssi":-50,"ch":1,"frame":"beacon","ts":1});
         for key in [
