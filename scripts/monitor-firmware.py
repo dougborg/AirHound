@@ -32,7 +32,15 @@ class Monitor:
         self.observed_addresses = []
 
     def line(self, raw):
-        line = ANSI.sub('', raw.decode('utf-8', 'replace')).strip()
+        try:
+            decoded = raw.decode('utf-8')
+            valid_utf8 = True
+        except UnicodeDecodeError:
+            # Replacement is only for recognizing diagnostics/type; never accept
+            # a BLE record whose original bytes failed strict UTF-8 decoding.
+            decoded = raw.decode('utf-8', 'replace')
+            valid_utf8 = False
+        line = ANSI.sub('', decoded).strip()
         start = line.find('{')
         if start >= 0:
             try:
@@ -47,13 +55,17 @@ class Monitor:
                 return
             kind = value.get('type')
             if kind == 'ble':
+                if not valid_utf8:
+                    self.integrity_errors['invalid_utf8'] += 1
+                    self.failures.add('invalid UTF-8 BLE record')
+                    return
                 # Targeted observation-field checks, not a full JSON Schema validator.
                 # Legacy producers may omit match; never infer validity from JSON alone.
                 integers = (('ts', 0, 0xffffffff), ('mfr', 0, 0xffff), ('rssi', -128, 127))
                 valid = all(type(value.get(k)) is int and low <= value[k] <= high
                             for k, low, high in integers)
                 try:
-                    valid = valid and isinstance(value.get('name'), str) and len(value['name'].encode()) <= 32
+                    valid = valid and isinstance(value.get('name'), str) and len(value['name'].encode('utf-8')) <= 33
                 except UnicodeEncodeError:
                     valid = False
                 valid = valid and isinstance(value.get('mac'), str) and re.fullmatch(
