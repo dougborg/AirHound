@@ -235,7 +235,12 @@ pub fn parse(line: &[u8]) -> io::Result<Option<Record>> {
                     .and_then(|s| u16::from_str_radix(s, 16).ok());
                 Kind::Ble {
                     mac,
-                    name: text(&value, "name", 32)?.into(),
+                    name: text(
+                        &value,
+                        "name",
+                        airhound::protocol::NameString::new().capacity(),
+                    )?
+                    .into(),
                     rssi,
                     manufacturer: uint(&value, "mfr", u16::MAX.into())? as u16,
                     uuid16,
@@ -352,6 +357,32 @@ mod tests {
             r.output(&FilterConfig::default(), &MacIndex::from_defaults())["association"],
             "unassociated_producer_evidence"
         );
+    }
+    #[test]
+    fn ble_name_limit_matches_firmware_utf8_byte_capacity() {
+        for name in [
+            "a".repeat(32),
+            "a".repeat(33),
+            "a".repeat(34),
+            format!("{}a", "é".repeat(16)),
+            "é".repeat(17),
+        ] {
+            let wire = json!({"type":"ble", "mac":"02:00:00:00:00:01",
+                "name":name, "rssi":-60, "mfr":0, "ts":55});
+            let parsed = parse(&serde_json::to_vec(&wire).unwrap());
+            let firmware_name = airhound::protocol::NameString::try_from(name.as_str());
+            assert_eq!(
+                parsed.is_ok(),
+                firmware_name.is_ok(),
+                "{} bytes",
+                name.len()
+            );
+            if firmware_name.is_ok() {
+                let record = parsed.unwrap().unwrap();
+                let output = record.output(&FilterConfig::default(), &MacIndex::from_defaults());
+                assert_eq!(output["name"], name);
+            }
+        }
     }
     #[test]
     fn summaries_do_not_invent_raw_advertisements_or_address_types() {
