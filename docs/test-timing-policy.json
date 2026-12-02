@@ -4646,6 +4646,36 @@
       "reason": "Source freshness/health/evidence helpers and test feed/set_clock use the stored injected wall/monotonic pair or explicit parameters. Controlled_source fixes UTC and one opaque origin; tests advance explicit offsets. No runtime passage ages these fixtures. Production callers retain actual clocks; these exact source contexts are not blanket caller approval.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Root reviewed GPS protocol17 and managed termination changes f6e1706/2475cda; root approved the exact eight context replacements and one injected-clock disposition; frozen migration baseline unchanged."
+    },
+    "b4c58237877d39bf4ba1221e4bc32902ce5cec0dcd24a9219f7b55fbb19115ed": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "control_evidence_expires_at_either_clock_boundary_and_disconnect",
+      "rule": "clock-read",
+      "context_sha256": "23da7a5ed1f6d8fba9ae5ac1c8abc9c99308690170994cca76f483dd0ab552d7",
+      "category": "fixed-input",
+      "reason": "ready() installs the controlled_source fixed wall/monotonic pair. source.now() reads that injected pair; the fixture independently adds explicit 4999/5000/5001 millisecond offsets with the other clock fixed. No execution-time passage or elapsed-time assertion controls freshness.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Exact public ScanControl boundary regression independently reviewed; these three contexts are fixed-input fixture operations only."
+    },
+    "d68b1dd1c911efb8ce72267b7ea61e3fa265969e0e8a0eca0aede9d3f7d1c1ea": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "control_evidence_expires_at_either_clock_boundary_and_disconnect",
+      "rule": "clock-reference",
+      "context_sha256": "23da7a5ed1f6d8fba9ae5ac1c8abc9c99308690170994cca76f483dd0ab552d7",
+      "category": "fixed-input",
+      "reason": "ready() installs the controlled_source fixed wall/monotonic pair. source.now() reads that injected pair; the fixture independently adds explicit 4999/5000/5001 millisecond offsets with the other clock fixed. No execution-time passage or elapsed-time assertion controls freshness.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Exact public ScanControl boundary regression independently reviewed; these three contexts are fixed-input fixture operations only."
+    },
+    "43f5f5155a1aaf5e2aa342c439996d3db5bc52f8faddd87940dd1c0e5501ae26": {
+      "path": "hostd/src/gpsd.rs",
+      "scope": "control_evidence_expires_at_either_clock_boundary_and_disconnect",
+      "rule": "clock-reference",
+      "context_sha256": "23da7a5ed1f6d8fba9ae5ac1c8abc9c99308690170994cca76f483dd0ab552d7",
+      "category": "fixed-input",
+      "reason": "ready() installs the controlled_source fixed wall/monotonic pair. source.now() reads that injected pair; the fixture independently adds explicit 4999/5000/5001 millisecond offsets with the other clock fixed. No execution-time passage or elapsed-time assertion controls freshness.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Exact public ScanControl boundary regression independently reviewed; these three contexts are fixed-input fixture operations only."
     }
   },
   "migration_baseline": {
