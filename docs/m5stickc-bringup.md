@@ -258,6 +258,17 @@ disabled. Old firmware cannot retroactively leave this marker. The recorded
 reset reason describes the reset that started this boot; a deliberate diagnostic
 reset does not by itself identify what caused the preceding freeze.
 
+The first diagnostic hardware check observed `reset_pro=Some(ChipPowerOn)`
+after the monitor's external RTS/EN reset. The pinned HAL therefore clears the
+RTC marker on this specific recovery path, even with USB power still connected.
+Do not describe this as evidence retained across an external button/EN reset:
+its useful scope is supported warm CPU resets. The intermittent freeze and
+this recovery-evidence gap remain tracked in
+[#317](https://github.com/dougborg/AirHound/issues/317) and
+[#320](https://github.com/dougborg/AirHound/issues/320). Retain bounded live serial
+logs to preserve panic output when available; `prior_fatal_hook=false` after EN
+reset cannot rule out a preceding panic.
+
 This change does not enable a watchdog, alter HCI queues, reset on silence, or
 claim to fix the intermittent button/UART freeze. Preserve the previous flash
 image and build evidence before applying a reviewed diagnostic build, then retain
