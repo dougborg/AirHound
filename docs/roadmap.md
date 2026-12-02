@@ -2,42 +2,60 @@
 
 Published tracking index: [#160](https://github.com/dougborg/AirHound/issues/160).
 
-Updated 2026-11-22. Issue bodies own acceptance criteria; this index owns ordering.
+Updated 2026-12-02. Issue bodies own acceptance criteria; this index owns ordering.
 Older evidence and inventory below are retained as dated context, not current
 release or implementation claims.
 
+## Current implementation baseline
+
+The shared Rust service implements durable SQLite recordings, bounded history
+queries, recovery and Start/Pause/Resume/Finish. The native SwiftUI preview
+presents recording controls, saved setups, receiver discovery and live/saved
+observations. The CLI can control the same service; TUI and MCP remain passive
+status/inventory/validation clients. See the [desktop guide](../hostd/README.md#durable-recording),
+[native app guide](../apps/macos/README.md), [TUI](../clients/tui/README.md)
+and [MCP](../clients/mcp/README.md).
+
+Explicit [firmware serial ingestion](airhound-serial-source.md), CatSniffer/Sniffle,
+experimental external WiFi and optional GPSD sources are implemented. Their
+readiness, identity, permissions and recovery still require device-specific
+validation. Dated [app acceptance](../apps/macos/ACCEPTANCE.md) and
+[attached-hardware evidence](attached-hardware-validation.md) distinguish source
+implementation from actual tests. M5 freezes/transport integrity and ALFA
+fault/endurance acceptance remain open; experimental firmware work in
+[PR #374](https://github.com/dougborg/AirHound/pull/374) is not a merged or
+fully qualified fix at this checkpoint.
+
 ## Recommended order
 
-1. Finish the local shared-client integration: Rust service/CLI (#238/#243),
-   TUI (#239) and MCP (#240). Native SwiftUI (#158) remains presentation; live
-   service-owned controls are the next slice. Preserve desktop coverage floors.
-2. **P1: durable runs and SQLite recording.** Implement contracts (#54),
-   service-owned Start/Pause/Resume/Finish and recovery (#56), SQLite (#57), and
-   evidence history (#55) together. See the [storage plan](storage-plan.md).
-   Deliver bounded writes/queries, migrations, visible failures and minimal
-   history before extensive GUI history or mobile synchronization. Retention #59
-   starts with explicit limits and error accounting; advanced aggregation follows.
-3. **Validate sources incrementally:** replay fixtures, one known receiver, two
-   receivers, mixed WiFi/BLE/GPS, then additional discovered candidates. At each
-   stage verify source identity, timing/location provenance, counts, reported drops,
-   channel assignment acknowledgements, reconnect and clean shutdown. Relevant
-   work: #229, #175, #171, #155 and #156. Enumeration is not capture acceptance.
-4. Build on that foundation with minimal native/terminal/API history and controls,
-   then phone roles (#246): location source, capture source, controller or gateway
-   for attached receivers. iPhone BLE/GATT is the first proposed gateway path;
-   Android USB host and channel tuning depend on actual endpoint capabilities.
-   Authenticated networking, offline phone sync and vehicle displays (#247) follow.
-5. **Prepare a release preview after the storage/multi-source milestone:** verify
-   artifacts and clean-install behavior, write versioned release notes, and update
-   the tested hardware matrix. Carry untested/experimental capabilities and
-   unresolved hardware acceptance forward explicitly; do not infer RF support
-   from parser tests or packaging success.
+1. **Finish hardware integration acceptance** ([#269](https://github.com/dougborg/AirHound/issues/269)).
+   Validate discovered devices individually, then together: source identity,
+   helper/firmware compatibility, channel acknowledgements, time/location
+   provenance, counts and reported losses, controls, reconnect and clean shutdown.
+   Include repeated recording and saved/live browsing through the installed app.
+   Keep M5 reliability (#153/#175/#317/#320), ALFA faults/endurance (#155/#156)
+   and native permissions (#159) explicit; enumeration is not capture acceptance.
+2. **Make saved wardrives ready for WiGLE** ([#257](https://github.com/dougborg/AirHound/issues/257)).
+   Build recording-to-WiGLE export and eligibility review on durable storage,
+   preserving real addresses, timestamps, location provenance and unknown values.
+   The standalone scanner already writes WiGLE CSV; service-owned SQLite runs do
+   not automatically create it. Then add the shared account/upload/status client
+   ([#258](https://github.com/dougborg/AirHound/issues/258)) and native review/upload
+   flow ([#259](https://github.com/dougborg/AirHound/issues/259)). Uploads should be
+   explicit and report processing results; broader enrichment/maps (#260) follow.
+3. **Prepare the next release preview** after the integration and export milestone.
+   Verify artifacts, migrations and clean-install behavior, write versioned notes,
+   and update the tested hardware matrix. Carry experimental/untested capabilities
+   and unresolved acceptance forward rather than infer RF support from parser
+   tests, successful packaging or a short hardware run.
+4. Expand client controls, phone roles (#246), authenticated networking and vehicle
+   displays (#247) on the shared backend. Mobile capture, GPS and receiver-gateway
+   roles remain capability-dependent; they are not implied by the desktop service.
 
 Keep signature quality/provenance (#154/#14/#16), constrained firmware memory
-(#153), permission lifecycle (#159), and hardware fault/endurance/distribution
-(#155/#156/#157) visible throughout. This ordering does not waive those gates.
-SQLite, remote phone roles and service-owned live controls are still planned;
-NDJSON/CSV remain current recording/export paths.
+(#153), and distribution/licensing gates (#157) visible throughout. SQLite and
+service-owned live controls are implemented; their hardening and hardware
+acceptance continue alongside the remaining roadmap.
 
 ## Historical integration evidence — earlier baseline
 
@@ -76,16 +94,18 @@ coverage or release acceptance. Consult the linked issues and PR checks for upda
 ## Decisions and limits carried forward
 
 - Count observed addresses separately from suspect signature hits. A MAC/UUID is not proof of a unique physical device; randomized addresses, address type, table capacity and dropped observations must remain visible (#29/#71/#154).
-- PSRAM does not eliminate internal radio memory or startup-stack requirements. Retain the 64 KiB internal heap; a 68 KiB trial linked but stalled radio startup with only 3,324 stack bytes. The working build reserves 7,420 stack bytes (#153). XIAO PSRAM is not enabled by the M5Stick work.
+- PSRAM does not eliminate internal radio memory or startup-stack requirements. Retain the 64 KiB internal heap; a 68 KiB trial linked but stalled radio startup with only 3,324 stack bytes. The earlier build in the table reserved 7,420 stack bytes (#153); current artifacts require their own measured gate. XIAO PSRAM is not enabled by the M5Stick work.
 - Keep no_std versus ESP-IDF an evidence-based support decision (#18), and extended/Coded BLE a controller/transport capability issue (#132), not something inferred from parser tests or available RAM.
 - macOS standard builds retain optional private address enrichment by default, with a public-only distribution option. Neither path guarantees stable MACs or App Store readiness (#150/#159/#158).
 - Use the confirmed AWUS036ACHM/MT7610U hardware identity, not a different similarly named ALFA chipset. The current driver is a passive scanner, not an OS WiFi interface. Wider channels, TX or full NIC support are separate future decisions (#156/#157).
 - Preserve GPL receiver separation and external firmware provenance; validate actual source/binary packaging rather than treating a process boundary as a blanket licensing answer (#157).
 - Benchmark synthetic pipelines separately from live acquisition; publish only aggregate evidence. No raw MACs/SSIDs, captures or flash backups in issues or artifacts (#152/#155/#156/#159).
 
-## Complete open-issue inventory
+## Historical issue inventory — 2026-11-22
 
-The original implementation/research inventory follows. New desktop issues are listed first; their acceptance criteria live in GitHub. The roadmap tracking issue itself is an index, not an additional deliverable. Later/research entries remain visible without implying current priority.
+The original implementation/research inventory follows, including statuses that
+have since changed. Use the current ordering above and live GitHub issues for
+remaining work; these tables are not a current list of open issues. The roadmap tracking issue itself is an index, not an additional deliverable. Later/research entries remain visible without implying current priority.
 
 ### Added desktop and integration work
 
