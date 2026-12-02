@@ -42,6 +42,8 @@ pub mod proximity;
 pub mod rules;
 pub mod scanner;
 pub mod serial_output;
+#[cfg(any(feature = "uart-integrity-diagnostic", test))]
+pub mod uart_integrity;
 pub mod watchlist;
 
 pub mod evidence;
