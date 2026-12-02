@@ -24,6 +24,7 @@ class Monitor:
         self.psram_ready = False
         self.statuses = []
         self.types = Counter()
+        self.integrity_errors = Counter()
         self.boots = 0
         self.failures = set()
         self.initialized = set()
@@ -37,10 +38,30 @@ class Monitor:
             try:
                 value = json.loads(line[start:])
             except ValueError:
+                # Braces inside ordinary diagnostic prose are not protocol records.
+                if start == 0 or re.fullmatch(r'(?:TRACE|DEBUG|INFO|WARN|ERROR) - ', line[:start]):
+                    self.integrity_errors['malformed_json'] += 1
+                    self.failures.add('malformed JSON record')
                 return
             if not isinstance(value, dict):
                 return
             kind = value.get('type')
+            if kind == 'ble':
+                # Targeted observation-field checks, not a full JSON Schema validator.
+                # Legacy producers may omit match; never infer validity from JSON alone.
+                integers = (('ts', 0, 0xffffffff), ('mfr', 0, 0xffff), ('rssi', -128, 127))
+                valid = all(type(value.get(k)) is int and low <= value[k] <= high
+                            for k, low, high in integers)
+                try:
+                    valid = valid and isinstance(value.get('name'), str) and len(value['name'].encode()) <= 32
+                except UnicodeEncodeError:
+                    valid = False
+                valid = valid and isinstance(value.get('mac'), str) and re.fullmatch(
+                    r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', value['mac']) is not None
+                if not valid:
+                    self.integrity_errors['invalid_ble_fields'] += 1
+                    self.failures.add('invalid BLE observation fields')
+                    return
             if isinstance(kind, str):
                 # Only protocol type names, never arbitrary identifiers, in summaries.
                 if kind in ('status', 'wifi', 'ble', 'drone', 'error', 'command_result', 'stream_stats'):
@@ -118,6 +139,7 @@ class Monitor:
                 'board': self.board, 'version': self.version, 'observed_seconds': elapsed,
                 'boot_count': self.boots, 'initialized': sorted(self.initialized),
                 'message_counts': dict(self.types),
+                'integrity_errors': dict(self.integrity_errors),
                 'observation_counts': dict(self.observation_counts),
                 'stream_stats': self.stream_stats, 'status_samples': self.statuses,
                 'scan_loss_timing': self.scan_loss_timing,
