@@ -604,7 +604,9 @@ fn enable_passive_rx(io: &mut impl RegisterIo) -> Result<()> {
 /// The callback must drain the packet endpoint until quiet with a bounded deadline.
 /// It runs with MAC RX/TX off and RX DMA on, so queued frames can reach USB.
 /// On failure all receive/transmit gates are closed best-effort; resume requires
-/// another successful retune. FULL/TX calibrations remain intentionally omitted.
+/// another successful retune. Initial RX calibration remains required; scan hops
+/// use register-triggered VCO without repeating awaited MCU calibrations.
+/// FULL/TX calibrations remain intentionally omitted.
 pub fn retune_with_drain<I: RegisterIo>(
     io: &mut I,
     calibration: &RxCalibration,
@@ -627,16 +629,9 @@ pub fn retune_with_drain<I: RegisterIo>(
             Duration::from_secs(1),
         )?;
         configure_channel(io, calibration, channel)?;
-        mcu_pair(io, 31, 12, u32::from(channel), true).context(CalibrationFailure {
-            phase: CalibrationPhase::Retune,
-            operation: CalibrationOperation::Vco,
-            channel,
-        })?;
-        mcu_pair(io, 31, 2, 1, true).context(CalibrationFailure {
-            phase: CalibrationPhase::Retune,
-            operation: CalibrationOperation::RxDcOffset,
-            channel,
-        })?;
+        // Match mt76x0_phy_set_channel's scanning path: configure_channel
+        // programs band/RF/BBP and triggers RF(0,4) VCO, then resume RX.
+        // Awaited MCU VCO/RXDC are initialization calibrations, not per-hop work.
         enable_passive_rx(io)
     })();
     match result {
@@ -669,6 +664,7 @@ mod tests {
         fail_calibration: bool,
         bbp_ready: bool,
         bad_rf_response: bool,
+        fail_rf_write: bool,
     }
 
     impl SimulatedDevice {
@@ -693,6 +689,7 @@ mod tests {
                 fail_calibration: false,
                 bbp_ready: true,
                 bad_rf_response: false,
+                fail_rf_write: false,
             }
         }
     }
@@ -742,6 +739,7 @@ mod tests {
             assert!(payload.len() <= 192);
             match command {
                 12 => {
+                    ensure!(!self.fail_rf_write, "injected RF write failure");
                     assert_eq!(payload.len() % 8, 0);
                     for pair in payload.as_chunks::<8>().0 {
                         let address = u32::from_le_bytes(pair[..4].try_into().unwrap());
@@ -897,6 +895,17 @@ mod tests {
                 assert_eq!(get(0, 28) & 0x3f, 0x30);
             }
             assert_eq!(io.registers[&MAC_SYS_CTRL] & MAC_TX, 0);
+            assert_eq!(
+                io.calibrations,
+                [1, 12, 2],
+                "scan hops never repeat MCU calibration, including band changes"
+            );
+            assert!(
+                io.rf_writes
+                    .iter()
+                    .any(|(address, value)| *address == RF_MEMMAP | 4 && value & (1 << 7) != 0),
+                "each hop triggers register VCO"
+            );
         }
     }
 
@@ -969,7 +978,7 @@ mod tests {
             assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), MAC_RX);
             assert_eq!(io.registers[&0x518] & 0xc, 0, "external PA disabled");
         }
-        io.fail_calibration = true;
+        io.fail_rf_write = true;
         assert!(retune_with_drain(&mut io, &setup.calibration, 48, |_| Ok(())).is_err());
         assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), 0);
         assert_eq!(io.registers[&WPDMA_GLO_CFG] & 5, 0);
@@ -1050,11 +1059,9 @@ mod tests {
             assert_eq!(io.rf[&(RF_MEMMAP | 24)] & 3, divider);
             assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), MAC_RX);
             assert_eq!(io.registers[&WPDMA_GLO_CFG] & 5, 4);
-            assert_eq!(&io.calibrations[io.calibrations.len() - 2..], &[12, 2]);
-            assert_eq!(
-                &io.calibration_parameters[io.calibration_parameters.len() - 2..],
-                &[u32::from(channel), 1]
-            );
+            assert_eq!(io.calibrations, [1, 12, 2], "only initial calibration");
+            assert_eq!(io.calibration_parameters, [0, 6, 1]);
+            assert_ne!(io.rf[&(RF_MEMMAP | 4)] & (1 << 7), 0);
         }
     }
 
@@ -1080,7 +1087,7 @@ mod tests {
     }
 
     #[test]
-    fn drain_and_calibration_failures_close_all_gates() {
+    fn drain_and_rf_programming_failures_close_all_gates() {
         let mut io = SimulatedDevice::new();
         let setup = initialize_channel_one(&mut io).unwrap();
         let error = retune_with_drain(&mut io, &setup.calibration, 6, |_| {
@@ -1091,9 +1098,9 @@ mod tests {
         assert_eq!(io.rf[&(RF_MEMMAP | 29)], 0x28);
         assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), 0);
         assert_eq!(io.registers[&WPDMA_GLO_CFG] & 5, 0);
-        io.fail_calibration = true;
+        io.fail_rf_write = true;
         let error = retune_with_drain(&mut io, &setup.calibration, 11, |_| Ok(())).unwrap_err();
-        assert!(format!("{error:#}").contains("injected calibration failure"));
+        assert!(format!("{error:#}").contains("injected RF write failure"));
         assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), 0);
         assert_eq!(io.registers[&WPDMA_GLO_CFG] & 5, 0);
         assert_eq!(io.registers[&AUTO_RSP_CFG], 0);
