@@ -409,6 +409,37 @@ pub(crate) mod tests {
         assert!(source.evidence().is_none());
         assert!(source.health()["daemon"].is_null());
     }
+    #[test]
+    fn control_evidence_expires_at_either_clock_boundary_and_disconnect() {
+        for advance_wall in [false, true] {
+            let source = ready();
+            let (wall, monotonic) = source.now();
+            feed(&source, tpv(wall));
+            let control = crate::control::ScanControl::new(true);
+            control.set_location_source(source.clone());
+            for age_ms in [4_999, 5_000, 5_001] {
+                set_clock(
+                    &source,
+                    wall + chrono::Duration::milliseconds(if advance_wall { age_ms } else { 0 }),
+                    monotonic + Duration::from_millis(if advance_wall { 0 } else { age_ms as u64 }),
+                );
+                let fresh = age_ms <= 5_000;
+                assert_eq!(control.external_location_evidence().is_some(), fresh);
+                assert_eq!(control.external_location().unwrap().is_some(), fresh);
+            }
+        }
+        let source = ready();
+        feed(&source, tpv(wall()));
+        let control = crate::control::ScanControl::new(true);
+        control.set_location_source(source.clone());
+        assert!(control.external_location_evidence().is_some());
+        source.disconnected("managed_connection_lost");
+        assert!(control.external_location_evidence().is_none());
+        // An explicitly configured provider remains present: no fallback to a
+        // different location source when its current fix disappears.
+        assert!(control.external_location().unwrap().is_none());
+    }
+
     fn wall() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
             .unwrap()
