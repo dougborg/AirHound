@@ -135,3 +135,28 @@ class CorruptionTests(unittest.TestCase):
         self.assertEqual(monitor.summary(0)['integrity_errors'], {})
         monitor.line(b'INFO - {"type":"ble","name"spliced}')
         self.assertEqual(monitor.summary(0)['integrity_errors'], {'malformed_json': 1})
+
+    def test_invalid_utf8_ble_bytes_are_not_repaired_into_observations(self):
+        for prefix in (b'', b'\x1b[32mINFO - '):
+            monitor = module.Monitor('m5stickc_plus2', '0.2.0')
+            value = dict(type='ble', mac='02:00:00:00:00:01', name='NAME',
+                         rssi=-61, mfr=0, ts=1, match=[])
+            raw = json.dumps(value).encode().replace(b'NAME', b'\xff')
+            monitor.line(prefix + raw)
+            summary = monitor.summary(0)
+            self.assertEqual(summary['integrity_errors'], {'invalid_utf8': 1})
+            self.assertEqual(summary['message_counts'], {})
+            self.assertEqual(summary['observation_counts'], {})
+            self.assertFalse(summary['passed'])
+
+    def test_ble_name_capacity_is_33_utf8_bytes(self):
+        for name, valid in [('a' * 32, True), ('a' * 33, True), ('a' * 34, False),
+                            ('é' * 16 + 'a', True), ('é' * 17, False), ('\ufffd', True)]:
+            with self.subTest(name_bytes=len(name.encode())):
+                monitor = module.Monitor('m5stickc_plus2', '0.2.0')
+                value = dict(type='ble', mac='02:00:00:00:00:01', name=name,
+                             rssi=-61, mfr=0, ts=1, match=[])
+                monitor.line(json.dumps(value, ensure_ascii=False).encode())
+                summary = monitor.summary(0)
+                self.assertEqual(summary['message_counts'], {'ble': 1} if valid else {})
+                self.assertEqual(summary['integrity_errors'], {} if valid else {'invalid_ble_fields': 1})

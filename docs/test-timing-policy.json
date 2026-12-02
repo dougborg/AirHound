@@ -317,16 +317,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Timing guard adversarial-test source review; classification is limited to this exact source context."
     },
-    "01c280f6ace8f351a75813f39ef50633a85bd7455c0d712bd4cb3048c987541a": {
-      "path": "scripts/monitor-firmware.py",
-      "scope": "fixture-file",
-      "rule": "clock-reference",
-      "context_sha256": "5a83f95d2fbc7b4555af0d7021cec7deef85a8b2436aa4507771802911d0affc",
-      "category": "benchmark-or-physical",
-      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change."
-    },
     "104083229ca0d07c0efb053eeb9d02f6f39f4d4b5d3aceb489efeffe4c2b2e80": {
       "path": "hostd/src/flipper_rpc_session.rs",
       "scope": "missing_or_malformed_hello_never_starts_or_retries_and_closes_owned_rpc",
@@ -1625,16 +1615,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal composed25-proposed-dispositions.json SHA256 2cbf7ab08b55d9157c721550099d89d5d186acc83df7e7657047195d85a29a48."
     },
-    "9ff1245ae1afd8561bd198488c5a7cc6b1c11e6aeff624d48cabbe4bd5977f21": {
-      "path": "scripts/monitor-firmware.py",
-      "scope": "fixture-file",
-      "rule": "clock-reference",
-      "context_sha256": "5a83f95d2fbc7b4555af0d7021cec7deef85a8b2436aa4507771802911d0affc",
-      "category": "benchmark-or-physical",
-      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change."
-    },
     "640014c8a0f9ac91a93b289295bf36e555a7e0888aad255ac8d6d61eb0177215": {
       "path": "scripts/tests/test_test_timing_guard.py",
       "scope": "fixture-file",
@@ -1864,16 +1844,6 @@
       "reason": "cfg(test) maintenance_deadline mirrors the production interval for TimerWitness. Capture tests run under manual_time; failure/recovery tests await actual registration then advance the paused timer and await recovery result. The reset deadline follows completion, not scheduler delay.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-support-capture-service-final340.json SHA256 d25e36acb9c6cdf77cd49b94c77476e570ae06c65cbece78ca40d5617264e7fd."
-    },
-    "ca5529e8a5cf3bc013ae7a9f4f90ee795d0c544ce2dd8dd0fbba195c39cf7ce9": {
-      "path": "scripts/monitor-firmware.py",
-      "scope": "fixture-file",
-      "rule": "clock-reference",
-      "context_sha256": "5a83f95d2fbc7b4555af0d7021cec7deef85a8b2436aa4507771802911d0affc",
-      "category": "benchmark-or-physical",
-      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change."
     },
     "72d672b5c83641e7227ba5cb8adee5f8f324349b94ce443fa32c2665a30c9c14": {
       "path": "scripts/receiver-soak.py",
@@ -2182,16 +2152,6 @@
       "reason": "Owned Sniffle lifecycle fixture enters manual_time, waits actual parsed firmware identity and pause cleanup, and advances five registered recovery deadlines. >=20s outage is virtual; production startup/identity/retry durations unchanged and frozen during real helper IO.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-sources-final340.json SHA256 75661129b1bba4c1406a41b5d00eb69dd8df5d8efb12d9403468679ad895dfb7."
-    },
-    "fac389a82eca0ee73be36f6ab048e156c91a541eaae82b8ac2649f3a40a94f7e": {
-      "path": "scripts/monitor-firmware.py",
-      "scope": "fixture-file",
-      "rule": "clock-reference",
-      "context_sha256": "5a83f95d2fbc7b4555af0d7021cec7deef85a8b2436aa4507771802911d0affc",
-      "category": "benchmark-or-physical",
-      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change."
     },
     "8793b5a14289b440d10d4bbf6058e59c48028055e3240ee68cac6b8a5688a7aa": {
       "path": "hostd/src/gpsd.rs",
@@ -2840,16 +2800,6 @@
       "reason": "Clock API spellings and adversarial fixture strings are parsed as data by the timing detector; none of these snippets is executed. Guard subprocesses execute only the scanner and Git fixture setup.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Timing guard adversarial-test source review; classification is limited to this exact source context."
-    },
-    "65cac6d6977fbf6fe3792fce554586d4e7ff2c5a83a627d9ecb901c06b5f1392": {
-      "path": "scripts/monitor-firmware.py",
-      "scope": "fixture-file",
-      "rule": "delay-or-deadline",
-      "context_sha256": "5a83f95d2fbc7b4555af0d7021cec7deef85a8b2436aa4507771802911d0affc",
-      "category": "production-scope",
-      "reason": "Optional explicit hardware reset path holds RTS for 100 ms, then releases it before observing firmware. This operator diagnostic is not a unit-test readiness guess; never execute/change it from classification. Required reset electrical timing remains hardware-specific evidence work.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change."
     },
     "aedc2c144f87e783f0f8816ee92a8444761e47bff0fcae65005506bad4525e39": {
       "path": "hostd/src/rayhunter_source.rs",
@@ -4676,6 +4626,56 @@
       "reason": "ready() installs the controlled_source fixed wall/monotonic pair. source.now() reads that injected pair; the fixture independently adds explicit 4999/5000/5001 millisecond offsets with the other clock fixed. No execution-time passage or elapsed-time assertion controls freshness.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Exact public ScanControl boundary regression independently reviewed; these three contexts are fixed-input fixture operations only."
+    },
+    "db4b8d5a2d511c34b9c912fd324831e246a5d6129d20f35e80ce2a2dc2e1e470": {
+      "path": "scripts/monitor-firmware.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "4f7fb9effaae82d813b6a56ac6a6008553c83074b7c1123931d9cd561ac87420",
+      "category": "benchmark-or-physical",
+      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change. Strict UTF-8 and protocol name-capacity correction only; physical timing unchanged."
+    },
+    "946dfe9a7a2917cdadec21167e8eb0617635d8ec39fc8f4769771d91a557b2e8": {
+      "path": "scripts/monitor-firmware.py",
+      "scope": "fixture-file",
+      "rule": "delay-or-deadline",
+      "context_sha256": "4f7fb9effaae82d813b6a56ac6a6008553c83074b7c1123931d9cd561ac87420",
+      "category": "production-scope",
+      "reason": "Optional explicit hardware reset path holds RTS for 100 ms, then releases it before observing firmware. This operator diagnostic is not a unit-test readiness guess; never execute/change it from classification. Required reset electrical timing remains hardware-specific evidence work.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change. Strict UTF-8 and protocol name-capacity correction only; physical timing unchanged."
+    },
+    "9beaa2fc6843ec58fc30ca90b81169879961921d81adb01ab20a6faa86a040d4": {
+      "path": "scripts/monitor-firmware.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "4f7fb9effaae82d813b6a56ac6a6008553c83074b7c1123931d9cd561ac87420",
+      "category": "benchmark-or-physical",
+      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change. Strict UTF-8 and protocol name-capacity correction only; physical timing unchanged."
+    },
+    "2924228dd7fc33e437e5d8ca2e76b3fedac609221c80ba625e0d19dcb01e3166": {
+      "path": "scripts/monitor-firmware.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "4f7fb9effaae82d813b6a56ac6a6008553c83074b7c1123931d9cd561ac87420",
+      "category": "benchmark-or-physical",
+      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change. Strict UTF-8 and protocol name-capacity correction only; physical timing unchanged."
+    },
+    "b427b8ee6b7a5aed33e06d11da780a3308ab9a7cb55499045486b13a09adfd54": {
+      "path": "scripts/monitor-firmware.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "4f7fb9effaae82d813b6a56ac6a6008553c83074b7c1123931d9cd561ac87420",
+      "category": "benchmark-or-physical",
+      "reason": "Operator-invoked serial firmware monitor measures the requested real observation interval and reports elapsed duration. Parser/monitor unit tests supply records/elapsed inputs separately; this is physical diagnostic coverage, not a deterministic fixture clock.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-operational32.json SHA256 2543f4d3bf6e837a69df697bda75b7ac2398e4522f5b14725a44055861e3bcb6. Parser-only corruption validation refresh; physical timing statements unchanged, independently reviewed with this change. Strict UTF-8 and protocol name-capacity correction only; physical timing unchanged."
     }
   },
   "migration_baseline": {
