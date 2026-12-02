@@ -106,3 +106,35 @@ The correction has **not yet been validated on hardware**. Review and causal
 command-sequence/error-cleanup tests precede a bounded repeat using the corrected
 helper. Successful reception must not erase the earlier failures or become a
 claim that the root cause or automatic recovery is solved.
+
+## December 2: generic retune failure after positive reception
+
+An installed helper built from `52a515bfb1e697f672b42c3e7e668a1a88d2a7d3`
+produced 31,759 Wi-Fi observations across channels 1, 6, and 11 before failing
+approximately 9 minutes 42 seconds after starting. The last observation was on
+channel 11 at epoch 1061; the retained failure identifies the attempted move
+from channel 11 to channel 1. The saved diagnostic reports `operation=receive`,
+`kind=other`, no MCU exchange or USB error, and no cleanup failure. The process
+exited with failure and was reaped; reported cleanup was qualified as verified.
+Other receivers continued, so the recording's later finish time is not the
+ALFA failure time.
+
+This is not evidence that the earlier MCU calibration timeout returned. The
+retained fields do not identify the failing operation within the retune. The
+host deliberately drains and discards arbitrary helper stderr rather than
+retaining potentially sensitive, unbounded text. Reading indexed saved status
+records cannot recover that discarded cause.
+
+The diagnostic follow-up adds a fixed retune-stage vocabulary, typed register
+poll failures (register, mask, and final busy value), and separate elapsed-time
+and transfer-count drain-budget failures. Existing MCU and USB causes remain
+available through the error chain. These optional fields contain no received
+packet bytes or arbitrary error text. The change does not alter channel
+programming, waits, retry policy, reset behavior, or cleanup requirements.
+
+A future bounded reproduction can distinguish a busy register, unavailable
+register, drain-budget failure, channel-configuration failure, or passive-RX
+verification failure. A stage alone may still require a narrower follow-up;
+these diagnostics are not a demonstrated hardware fix. Preserve the saved
+failure and review the new helper and host decoder before another hardware
+trial.

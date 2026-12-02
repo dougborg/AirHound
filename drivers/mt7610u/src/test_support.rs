@@ -39,6 +39,7 @@ pub struct Model {
     pub suppress_mcu_replies: bool,
     pub suppress_calibration_reply: Option<u32>,
     pub packets: VecDeque<rusb::Result<Vec<u8>>>,
+    pub successful_packet_advance: Duration,
     pub writes: Vec<(u8, u8, u16, u16, Vec<u8>)>,
     pub bulk_writes: Vec<Vec<u8>>,
     pub short_write: bool,
@@ -70,6 +71,7 @@ impl Default for Model {
             suppress_mcu_replies: false,
             suppress_calibration_reply: None,
             packets: VecDeque::new(),
+            successful_packet_advance: Duration::ZERO,
             writes: vec![],
             bulk_writes: vec![],
             short_write: false,
@@ -224,6 +226,8 @@ impl UsbIo for Endpoint {
             Ok(bytes) => {
                 if e == 0x82 {
                     m.time.advance(m.successful_reply_advance);
+                } else {
+                    m.time.advance(m.successful_packet_advance);
                 }
                 d[..bytes.len()].copy_from_slice(&bytes);
                 Ok(bytes.len())

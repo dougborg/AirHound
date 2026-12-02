@@ -73,20 +73,32 @@ pub fn shutdown(device: &mut impl RegisterIo) -> Result<()> {
 
 // Drop queued old-channel frames only while the radio has disabled RX. Refuse
 // to continue if the endpoint cannot become quiet within a bounded drain.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrainFailure {
+    ElapsedBudget,
+    TransferBudget,
+}
+impl std::fmt::Display for DrainFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "pre-retune drain exhausted {self:?}")
+    }
+}
+impl std::error::Error for DrainFailure {}
+
 pub fn drain_packets<T: UsbIo>(device: &mut UsbDevice<T>) -> Result<()> {
     let clock = device.clock();
     let started = clock.now();
     let mut buffer = [0u8; 65536];
     for _ in 0..128 {
-        ensure!(
-            clock.elapsed(started) < Duration::from_millis(500),
-            "RX endpoint did not become quiet before retune"
-        );
+        if clock.elapsed(started) >= Duration::from_millis(500) {
+            return Err(DrainFailure::ElapsedBudget.into());
+        }
         if device.read_packets(&mut buffer, Duration::from_millis(20))? == 0 {
             return Ok(());
         }
     }
-    anyhow::bail!("RX endpoint exceeded the pre-retune drain budget")
+    Err(DrainFailure::TransferBudget.into())
 }
 
 pub fn check_cancelled(stop: &AtomicBool) -> Result<()> {
@@ -105,6 +117,53 @@ mod tests {
         test_support::{image, Endpoint},
         transport::{McuExchangeEvidence, McuTimeout},
     };
+    #[test]
+    fn drain_elapsed_budget_uses_injected_read_time_at_boundary() {
+        let endpoint = Endpoint::default();
+        {
+            let mut model = endpoint.0.lock().unwrap();
+            model.successful_packet_advance = Duration::from_millis(500);
+            model.packets.extend([Ok(vec![0]), Ok(vec![1])]);
+        }
+        let error = drain_packets(&mut endpoint.device()).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<DrainFailure>(),
+            Some(DrainFailure::ElapsedBudget)
+        ));
+        assert_eq!(
+            endpoint.0.lock().unwrap().packets.len(),
+            1,
+            "deadline checked before another read"
+        );
+    }
+
+    #[test]
+    fn drain_transfer_budget_is_typed_without_losing_usb_errors() {
+        let endpoint = Endpoint::default();
+        endpoint
+            .0
+            .lock()
+            .unwrap()
+            .packets
+            .extend((0..128).map(|_| Ok(vec![0])));
+        let error = drain_packets(&mut endpoint.device()).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<DrainFailure>(),
+            Some(DrainFailure::TransferBudget)
+        ));
+        endpoint
+            .0
+            .lock()
+            .unwrap()
+            .packets
+            .push_back(Err(rusb::Error::NoDevice));
+        let error = drain_packets(&mut endpoint.device()).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<rusb::Error>(),
+            Some(&rusb::Error::NoDevice)
+        );
+    }
+
     #[test]
     fn initialization_calibration_failure_names_the_exact_suboperation() {
         use crate::radio::{CalibrationFailure, CalibrationOperation, CalibrationPhase};
