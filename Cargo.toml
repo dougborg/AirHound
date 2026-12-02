@@ -14,6 +14,8 @@ bench = false
 
 [features]
 default = ["xiao"]
+# Experimental instrumentation only; never enabled by a board default.
+uart-integrity-diagnostic = []
 
 # Non-chip-specific firmware deps (enabled by chip features)
 firmware = [

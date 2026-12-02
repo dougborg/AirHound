@@ -1155,10 +1155,44 @@ fn forward_ble(line: &[u8]) -> airhound::output_pool::BleAdmission {
 async fn output_serial_task(mut uart: esp_hal::uart::UartTx<'static, esp_hal::Blocking>) {
     use airhound::output_pool::{Reason, UartOutcome};
     let pool = psram_output::pool();
+    #[cfg(not(feature = "uart-integrity-diagnostic"))]
     let _owner = pool.writer_owner().expect("output task already owned");
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    let mut owner = pool.writer_owner().expect("output task already owned");
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    let mut integrity = airhound::uart_integrity::Block::new(Instant::now().as_micros());
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    let mut checkpoint_due = true;
     serial_console::take_runtime_ownership();
     OUTPUT_READY.signal(());
-    while let Some(mut line) = pool.receive(|| Instant::now().as_micros()).await {
+    loop {
+        #[cfg(feature = "uart-integrity-diagnostic")]
+        if checkpoint_due {
+            let marker = owner.integrity_marker_buffer();
+            let Ok(length) = integrity.checkpoint(pool.stats().integrity).encode(marker) else {
+                pool.close();
+                break;
+            };
+            // A marker is direct sole-writer output, excluded from payload CRC.
+            // Any partial marker failure ends this diagnostic epoch; never retry.
+            if airhound::serial_output::drain_cooperative(
+                &marker[..length],
+                |chunk, offset| serial_console::step(&mut uart, chunk, offset),
+                || Instant::now().as_micros(),
+                |gap| pool.poll_gap(gap),
+            )
+            .await
+            .is_err()
+                || !integrity.checkpoint_accepted()
+            {
+                pool.close();
+                break;
+            }
+            checkpoint_due = false;
+        }
+        let Some(mut line) = pool.receive(|| Instant::now().as_micros()).await else {
+            break;
+        };
         if forward_ble(line.bytes()) == airhound::output_pool::BleAdmission::Enqueued {
             line.mark_ble_enqueued();
         }
@@ -1169,13 +1203,30 @@ async fn output_serial_task(mut uart: esp_hal::uart::UartTx<'static, esp_hal::Bl
         }
         let result = line
             .write_cooperative(
-                |chunk, offset| serial_console::step(&mut uart, chunk, offset),
+                |chunk, offset| {
+                    let result = serial_console::step(&mut uart, chunk, offset);
+                    #[cfg(feature = "uart-integrity-diagnostic")]
+                    if !integrity.accept(chunk, *offset) {
+                        pool.close();
+                        return Err(());
+                    }
+                    result
+                },
                 || Instant::now().as_micros(),
                 |gap| pool.poll_gap(gap),
             )
             .await;
         if result != UartOutcome::Sent {
             serial_console::increment(&serial_console::WRITE_ERRORS);
+        }
+        #[cfg(feature = "uart-integrity-diagnostic")]
+        {
+            if result == UartOutcome::Closed {
+                pool.close();
+                break;
+            }
+            let checkpoint = integrity.checkpoint(pool.stats().integrity);
+            checkpoint_due = checkpoint.records >= 64 || checkpoint.counters != Default::default();
         }
         embassy_futures::yield_now().await;
     }
