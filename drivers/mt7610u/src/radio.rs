@@ -16,7 +16,7 @@
 //! beacon generation, automatic ACKs or MAC TX enable is exposed here.
 
 use crate::transport::RegisterIo;
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 
 use std::time::Duration;
 
@@ -134,20 +134,71 @@ fn rmw(io: &mut impl RegisterIo, reg: u32, mask: u32, value: u32) -> Result<()> 
     io.write32(reg, (current & !mask) | value)
 }
 
+/// Fixed diagnostic vocabulary; no opaque error text or packet bytes.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetuneStage {
+    ValidateChannel,
+    DisableMac,
+    DisableAutomaticResponse,
+    DisableBeacon,
+    EnableRxDrain,
+    WaitMacIdle,
+    DrainOldChannel,
+    DisableDma,
+    WaitDmaIdle,
+    ConfigureChannel,
+    EnablePassiveRx,
+}
+impl std::fmt::Display for RetuneStage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "retune stage {self:?}")
+    }
+}
+impl std::error::Error for RetuneStage {}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum PollFailure {
+    RegisterUnavailable {
+        register: u32,
+        mask: u32,
+    },
+    RegisterBusy {
+        register: u32,
+        mask: u32,
+        last_value: u32,
+    },
+}
+impl std::fmt::Display for PollFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "register poll failed: {self:?}")
+    }
+}
+impl std::error::Error for PollFailure {}
+
 fn poll_clear(io: &mut impl RegisterIo, reg: u32, mask: u32, timeout: Duration) -> Result<()> {
     let clock = io.clock();
     let started = clock.now();
     loop {
         let value = io.read32(reg)?;
-        ensure!(
-            value != u32::MAX,
-            "device unavailable while polling register {reg:#06x}"
-        );
+        if value == u32::MAX {
+            return Err(PollFailure::RegisterUnavailable {
+                register: reg,
+                mask,
+            }
+            .into());
+        }
         if value & mask == 0 {
             return Ok(());
         }
         if clock.elapsed(started) >= timeout {
-            bail!("register {reg:#06x} remained busy (mask {mask:#010x})");
+            return Err(PollFailure::RegisterBusy {
+                register: reg,
+                mask,
+                last_value: value,
+            }
+            .into());
         }
         io.clock().sleep(Duration::from_millis(1));
     }
@@ -613,26 +664,30 @@ pub fn retune_with_drain<I: RegisterIo>(
     channel: u8,
     drain: impl FnOnce(&mut I) -> Result<()>,
 ) -> Result<()> {
-    calibration.gains_for_channel(channel)?;
+    calibration
+        .gains_for_channel(channel)
+        .context(RetuneStage::ValidateChannel)?;
     let result = (|| {
-        rmw(io, MAC_SYS_CTRL, MAC_TX | MAC_RX, 0)?;
-        io.write32(AUTO_RSP_CFG, 0)?;
-        rmw(io, BEACON_TIME_CFG, BEACON_TX | (1 << 19), 0)?;
-        rmw(io, WPDMA_GLO_CFG, 1, 1 << 2)?;
-        poll_clear(io, 0x1200, 3, Duration::from_secs(1))?;
-        drain(io).context("draining old-channel packets")?;
-        rmw(io, WPDMA_GLO_CFG, 1 | (1 << 2), 0)?;
+        rmw(io, MAC_SYS_CTRL, MAC_TX | MAC_RX, 0).context(RetuneStage::DisableMac)?;
+        io.write32(AUTO_RSP_CFG, 0)
+            .context(RetuneStage::DisableAutomaticResponse)?;
+        rmw(io, BEACON_TIME_CFG, BEACON_TX | (1 << 19), 0).context(RetuneStage::DisableBeacon)?;
+        rmw(io, WPDMA_GLO_CFG, 1, 1 << 2).context(RetuneStage::EnableRxDrain)?;
+        poll_clear(io, 0x1200, 3, Duration::from_secs(1)).context(RetuneStage::WaitMacIdle)?;
+        drain(io).context(RetuneStage::DrainOldChannel)?;
+        rmw(io, WPDMA_GLO_CFG, 1 | (1 << 2), 0).context(RetuneStage::DisableDma)?;
         poll_clear(
             io,
             WPDMA_GLO_CFG,
             (1 << 1) | (1 << 3),
             Duration::from_secs(1),
-        )?;
-        configure_channel(io, calibration, channel)?;
+        )
+        .context(RetuneStage::WaitDmaIdle)?;
+        configure_channel(io, calibration, channel).context(RetuneStage::ConfigureChannel)?;
         // Match mt76x0_phy_set_channel's scanning path: configure_channel
         // programs band/RF/BBP and triggers RF(0,4) VCO, then resume RX.
         // Awaited MCU VCO/RXDC are initialization calibrations, not per-hop work.
-        enable_passive_rx(io)
+        enable_passive_rx(io).context(RetuneStage::EnablePassiveRx)
     })();
     match result {
         Ok(()) => Ok(()),
@@ -649,7 +704,54 @@ pub fn retune_with_drain<I: RegisterIo>(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    use anyhow::bail;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn retune_poll_and_drain_failures_retain_stage_and_cleanup() {
+        for value in [3, u32::MAX] {
+            let mut io = SimulatedDevice::new();
+            let setup = initialize_channel(&mut io, 11).unwrap();
+            io.registers.insert(0x1200, value);
+            let error = retune_with_drain(&mut io, &setup.calibration, 1, |_| {
+                panic!("poll must fail before drain")
+            })
+            .unwrap_err();
+            assert!(matches!(
+                error.downcast_ref::<RetuneStage>(),
+                Some(RetuneStage::WaitMacIdle)
+            ));
+            match error.downcast_ref::<PollFailure>().unwrap() {
+                PollFailure::RegisterBusy {
+                    register,
+                    mask,
+                    last_value,
+                } => {
+                    assert_eq!((*register, *mask, *last_value), (0x1200, 3, 3));
+                }
+                PollFailure::RegisterUnavailable { register, mask } => {
+                    assert_eq!((*register, *mask, value), (0x1200, 3, u32::MAX));
+                }
+            }
+            assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), 0);
+            assert_eq!(io.registers[&WPDMA_GLO_CFG] & 5, 0);
+        }
+        let mut io = SimulatedDevice::new();
+        let setup = initialize_channel(&mut io, 11).unwrap();
+        let error = retune_with_drain(&mut io, &setup.calibration, 1, |_| {
+            Err(crate::receiver::DrainFailure::TransferBudget.into())
+        })
+        .unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<RetuneStage>(),
+            Some(RetuneStage::DrainOldChannel)
+        ));
+        assert!(matches!(
+            error.downcast_ref::<crate::receiver::DrainFailure>(),
+            Some(crate::receiver::DrainFailure::TransferBudget)
+        ));
+        assert_eq!(io.registers[&MAC_SYS_CTRL] & (MAC_TX | MAC_RX), 0);
+    }
 
     struct SimulatedDevice {
         time: crate::test_support::ManualTime,

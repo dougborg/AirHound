@@ -55,6 +55,12 @@ struct FailureEvidence {
     calibration: Option<mt7610u_lab::radio::CalibrationFailure>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retune: Option<hardware::RetuneFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retune_stage: Option<mt7610u_lab::radio::RetuneStage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    register_poll: Option<mt7610u_lab::radio::PollFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drain_failure: Option<mt7610u_lab::receiver::DrainFailure>,
 }
 impl FailureEvidence {
     fn capture(error: &anyhow::Error, operation: &'static str) -> Self {
@@ -106,6 +112,15 @@ impl FailureEvidence {
                 .downcast_ref::<mt7610u_lab::radio::CalibrationFailure>()
                 .copied(),
             retune: error.downcast_ref::<hardware::RetuneFailure>().copied(),
+            retune_stage: error
+                .downcast_ref::<mt7610u_lab::radio::RetuneStage>()
+                .copied(),
+            register_poll: error
+                .downcast_ref::<mt7610u_lab::radio::PollFailure>()
+                .copied(),
+            drain_failure: error
+                .downcast_ref::<mt7610u_lab::receiver::DrainFailure>()
+                .copied(),
         }
     }
 }
@@ -489,6 +504,30 @@ mod tests {
             request_id: Some(json!(id)),
         }
     }
+    #[test]
+    fn generic_retune_failure_serializes_bounded_substage_and_poll_reason() {
+        let error = anyhow::Error::from(mt7610u_lab::radio::PollFailure::RegisterBusy {
+            register: 0x1200,
+            mask: 3,
+            last_value: 3,
+        })
+        .context(mt7610u_lab::radio::RetuneStage::WaitMacIdle)
+        .context(hardware::RetuneFailure {
+            previous_channel: 11,
+            requested_channel: 1,
+            previous_epoch: 1061,
+        });
+        let value = serde_json::to_value(FailureEvidence::capture(&error, "receive")).unwrap();
+        assert_eq!(value["kind"], "other");
+        assert_eq!(value["retune_stage"], "wait_mac_idle");
+        assert_eq!(
+            value["register_poll"],
+            json!({"reason":"register_busy", "register":4608,"mask":3,"last_value":3})
+        );
+        assert!(value["mcu"].is_null());
+        assert!(value.to_string().len() < 2048);
+    }
+
     #[test]
     fn final_failure_diagnostics_survive_budget_and_cleanup_errors() {
         let out = queued_output();

@@ -22,6 +22,46 @@ pub struct Failure {
     calibration: Option<Calibration>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retune: Option<Retune>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retune_stage: Option<RetuneStage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    register_poll: Option<PollFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drain_failure: Option<DrainFailure>,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RetuneStage {
+    ValidateChannel,
+    DisableMac,
+    DisableAutomaticResponse,
+    DisableBeacon,
+    EnableRxDrain,
+    WaitMacIdle,
+    DrainOldChannel,
+    DisableDma,
+    WaitDmaIdle,
+    ConfigureChannel,
+    EnablePassiveRx,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+enum PollFailure {
+    RegisterUnavailable {
+        register: u32,
+        mask: u32,
+    },
+    RegisterBusy {
+        register: u32,
+        mask: u32,
+        last_value: u32,
+    },
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DrainFailure {
+    ElapsedBudget,
+    TransferBudget,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Calibration {
@@ -187,6 +227,37 @@ impl Snapshot {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_retune_substage_roundtrips_and_rejects_unknown_vocabulary() {
+        let mut value = sample();
+        value["last_failure"]["retune_stage"] = serde_json::json!("wait_mac_idle");
+        value["last_failure"]["register_poll"] =
+            serde_json::json!({"reason":"register_busy","register":4608,"mask":3,"last_value":3});
+        let parsed = Diagnostics::parse(&value).unwrap();
+        let output = serde_json::to_value(parsed).unwrap();
+        assert_eq!(
+            output["last_failure"]["register_poll"],
+            value["last_failure"]["register_poll"]
+        );
+        value["last_failure"]["retune_stage"] = serde_json::json!("arbitrary opaque error");
+        assert!(Diagnostics::parse(&value).is_none());
+        assert!(Diagnostics::parse(&sample()).is_some());
+        for extra in [
+            serde_json::json!({"register_poll":{"reason":"register_unavailable","register":4608,"mask":3}}),
+            serde_json::json!({"drain_failure":"elapsed_budget"}),
+            serde_json::json!({"drain_failure":"transfer_budget"}),
+        ] {
+            let mut legacy = sample();
+            for (key, expected) in extra.as_object().unwrap() {
+                legacy["last_failure"][key] = expected.clone();
+            }
+            let encoded = serde_json::to_value(Diagnostics::parse(&legacy).unwrap()).unwrap();
+            for (key, expected) in extra.as_object().unwrap() {
+                assert_eq!(&encoded["last_failure"][key], expected);
+            }
+        }
+    }
+
     fn sample() -> Value {
         serde_json::from_str(include_str!(
             "../tests/fixtures/external-diagnostics-v1.json"
