@@ -90,6 +90,8 @@ pub struct Stats {
     pub handoff_rejections: u32,
     pub saturated: bool,
     pub closed: bool,
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    pub integrity: crate::uart_integrity::Counters,
 }
 fn increment(value: &mut u32, saturated: &mut bool) {
     *saturated |= *value == u32::MAX;
@@ -177,6 +179,10 @@ impl<const N: usize> State<N> {
 pub struct Pool<M: RawMutex, const N: usize, const RESERVED: usize> {
     state: Mutex<M, RefCell<State<N>>>,
     payload: UnsafeCell<[[u8; SLOT_BYTES]; N]>,
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    committed: UnsafeCell<[crate::uart_integrity::Committed; N]>,
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    marker: UnsafeCell<[u8; crate::uart_integrity::MARKER_BYTES]>,
     ready: Signal<M, ()>,
     free: Signal<M, ()>,
 }
@@ -199,6 +205,19 @@ impl<M: RawMutex, const N: usize, const R: usize> Pool<M, N, R> {
             core::ptr::addr_of_mut!((*p).payload)
                 .cast::<u8>()
                 .write_bytes(0, N * SLOT_BYTES);
+            #[cfg(feature = "uart-integrity-diagnostic")]
+            {
+                // Zero initialized in place: no large temporary on startup stack.
+                core::ptr::addr_of_mut!((*p).committed)
+                    .cast::<u8>()
+                    .write_bytes(
+                        0,
+                        core::mem::size_of::<crate::uart_integrity::Committed>() * N,
+                    );
+                core::ptr::addr_of_mut!((*p).marker)
+                    .cast::<u8>()
+                    .write_bytes(0, crate::uart_integrity::MARKER_BYTES);
+            }
             core::ptr::addr_of_mut!((*p).ready).write(Signal::new());
             core::ptr::addr_of_mut!((*p).free).write(Signal::new());
             storage.assume_init_mut()
@@ -370,6 +389,8 @@ impl<M: RawMutex, const N: usize, const R: usize> Pool<M, N, R> {
             live: true,
             ble_enqueued: false,
             pending_failure: None,
+            #[cfg(feature = "uart-integrity-diagnostic")]
+            integrity_finalized: false,
             task_only: PhantomData,
         })
     }
@@ -419,6 +440,21 @@ impl<M: RawMutex, const N: usize, const R: usize> Pool<M, N, R> {
             }
         });
     }
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    fn integrity_failure(&self, before: bool, incomplete: bool) {
+        self.state.lock(|s| {
+            let mut s = s.borrow_mut();
+            let stats = &mut s.stats;
+            let counter = if before {
+                &mut stats.integrity.before_mismatch
+            } else if incomplete {
+                &mut stats.integrity.incomplete
+            } else {
+                &mut stats.integrity.accepted_mismatch
+            };
+            increment(counter, &mut stats.saturated);
+        });
+    }
     fn release(&self, index: usize, reason: Option<Reason>, ble: bool, draining: bool) {
         self.state.lock(|s| {
             let mut s = s.borrow_mut();
@@ -463,6 +499,14 @@ impl<M: RawMutex, const N: usize, const R: usize> Drop for CommandWait<'_, M, N,
 pub struct WriterOwner<'a, M: RawMutex, const N: usize, const R: usize> {
     pool: &'a Pool<M, N, R>,
     task_only: PhantomData<*mut ()>,
+}
+#[cfg(feature = "uart-integrity-diagnostic")]
+impl<M: RawMutex, const N: usize, const R: usize> WriterOwner<'_, M, N, R> {
+    /// Unique writer owner is the only accessor. PSRAM storage stays borrowed
+    /// through checkpoint output; no marker bytes enter the ordinary pool queue.
+    pub fn integrity_marker_buffer(&mut self) -> &mut [u8] {
+        unsafe { &mut *self.pool.marker.get() }
+    }
 }
 impl<M: RawMutex, const N: usize, const R: usize> Drop for WriterOwner<'_, M, N, R> {
     fn drop(&mut self) {
@@ -514,6 +558,15 @@ impl<M: RawMutex, const N: usize, const R: usize> Reservation<'_, M, N, R> {
     }
     pub fn commit(mut self, length: usize, now_us: u64) -> Result<(), Unavailable> {
         assert!(length > 0 && length <= SLOT_BYTES);
+        #[cfg(feature = "uart-integrity-diagnostic")]
+        {
+            let committed =
+                crate::uart_integrity::Committed::new(&self.buffer()[..length]).unwrap();
+            // This reservation exclusively owns the slot; publish before queue commit.
+            unsafe {
+                (*self.pool.committed.get())[self.index] = committed;
+            }
+        }
         let result = self.pool.state.lock(|s| {
             let mut s = s.borrow_mut();
             if s.stats.closed {
@@ -558,6 +611,8 @@ pub struct Draining<'a, M: RawMutex, const N: usize, const R: usize> {
     live: bool,
     ble_enqueued: bool,
     pending_failure: Option<Reason>,
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    integrity_finalized: bool,
     task_only: PhantomData<*mut ()>,
 }
 impl<M: RawMutex, const N: usize, const R: usize> Draining<'_, M, N, R> {
@@ -605,15 +660,43 @@ impl<M: RawMutex, const N: usize, const R: usize> Draining<'_, M, N, R> {
         mut poll_gap: impl FnMut(u64),
     ) -> UartOutcome {
         use crate::serial_output::{drain_cooperative_observed, resynchronize_lf, LineError};
-        match drain_cooperative_observed(
+        #[cfg(feature = "uart-integrity-diagnostic")]
+        let expected = unsafe { (*self.pool.committed.get())[self.index] };
+        #[cfg(feature = "uart-integrity-diagnostic")]
+        if !expected.matches(self.bytes()) {
+            self.pool.integrity_failure(true, false);
+        }
+        #[cfg(feature = "uart-integrity-diagnostic")]
+        let mut record = crate::uart_integrity::Record::new(expected);
+        // Only this wrapper observes ordinary record bytes; LF recovery below
+        // deliberately bypasses its full-record checksum, but remains in writer block CRC.
+        let outcome = drain_cooperative_observed(
             self.bytes(),
-            &mut output_step,
+            |chunk, offset| {
+                let result = output_step(chunk, offset);
+                #[cfg(feature = "uart-integrity-diagnostic")]
+                if !record.accept(chunk, *offset) {
+                    self.pool.integrity_failure(false, false);
+                }
+                result
+            },
             &mut now_micros,
             &mut poll_gap,
             |sample| self.pool.line_timing(sample),
         )
-        .await
+        .await;
+        #[cfg(feature = "uart-integrity-diagnostic")]
         {
+            self.integrity_finalized = true;
+            if outcome.is_ok() {
+                if !record.complete_matches() {
+                    self.pool.integrity_failure(false, false);
+                }
+            } else {
+                self.pool.integrity_failure(false, true);
+            }
+        }
+        match outcome {
             Ok(()) => {
                 self.complete();
                 UartOutcome::Sent
@@ -645,6 +728,10 @@ impl<M: RawMutex, const N: usize, const R: usize> Draining<'_, M, N, R> {
 impl<M: RawMutex, const N: usize, const R: usize> Drop for Draining<'_, M, N, R> {
     fn drop(&mut self) {
         if self.live {
+            #[cfg(feature = "uart-integrity-diagnostic")]
+            if !self.integrity_finalized {
+                self.pool.integrity_failure(false, true);
+            }
             // Cancellation may follow partial output: never splice another line.
             self.pool.close();
             self.pool.release(
@@ -1283,6 +1370,123 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    #[test]
+    fn integrity_detects_committed_payload_mutation_without_reusing_slot() {
+        use crate::serial_output::Step;
+        let pool = pool::<2, 0>();
+        assert!(send(&pool, Kind::Observation, b"hello\n", 0));
+        let index = pool.state.lock(|s| {
+            let s = s.borrow();
+            s.queue[s.head] as usize
+        });
+        // Fault injection before any draining slice exists: simulate corrupted storage.
+        unsafe {
+            (*pool.payload.get())[index][0] = b'j';
+        }
+        let line = pool.take(0).unwrap();
+        let write = line.write_cooperative(
+            |bytes, n| {
+                *n = bytes.len();
+                Ok::<_, ()>(Step::Complete)
+            },
+            || 0,
+            |_| {},
+        );
+        let mut write = pin!(write);
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(write.as_mut().poll(&mut cx), Poll::Ready(UartOutcome::Sent));
+        let stats = pool.stats();
+        assert_eq!(stats.integrity.before_mismatch, 1);
+        assert_eq!(stats.integrity.accepted_mismatch, 1);
+        assert_eq!(stats.integrity.incomplete, 0);
+    }
+
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    #[test]
+    fn integrity_cancellation_keeps_accepted_prefix_and_marks_incomplete() {
+        use crate::{
+            serial_output::Step,
+            uart_integrity::{crc32, Block, Counters},
+        };
+        let pool = pool::<2, 0>();
+        let payload = [b'x'; 80];
+        assert!(send(&pool, Kind::Observation, &payload, 0));
+        let mut block = Block::new(1);
+        let line = pool.take(0).unwrap();
+        {
+            let write = line.write_cooperative(
+                |bytes, n| {
+                    *n = bytes.len();
+                    assert!(block.accept(bytes, *n));
+                    Ok::<_, ()>(Step::Complete)
+                },
+                || 0,
+                |_| {},
+            );
+            let mut write = pin!(write);
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(write.as_mut().poll(&mut cx).is_pending());
+        }
+        assert!(pool.stats().closed);
+        assert_eq!(pool.stats().integrity.incomplete, 1);
+        let checkpoint = block.checkpoint(Counters::default());
+        assert_eq!(checkpoint.bytes, 64);
+        assert_eq!(checkpoint.crc, crc32(&payload[..64]));
+    }
+
+    #[cfg(feature = "uart-integrity-diagnostic")]
+    #[test]
+    fn integrity_resync_lf_is_in_block_but_not_completed_record_crc() {
+        use crate::{
+            serial_output::Step,
+            uart_integrity::{crc32, Block},
+        };
+        use core::cell::Cell;
+        let pool = pool::<2, 0>();
+        assert!(send(&pool, Kind::Diagnostic, b"INFO - fixture\n", 0));
+        let mut block = Block::new(1);
+        let ticks = Cell::new(0);
+        let calls = Cell::new(0);
+        let line = pool.take(0).unwrap();
+        {
+            let write = line.write_cooperative(
+                |bytes, n| {
+                    calls.set(calls.get() + 1);
+                    *n = if calls.get() == 1 { 4 } else { bytes.len() };
+                    assert!(block.accept(bytes, *n));
+                    Ok::<_, ()>(if *n == bytes.len() {
+                        Step::Complete
+                    } else {
+                        Step::Progress
+                    })
+                },
+                || {
+                    let n = ticks.get();
+                    ticks.set(n + 1);
+                    if n < 2 {
+                        0
+                    } else {
+                        50_000
+                    }
+                },
+                |_| {},
+            );
+            let mut write = pin!(write);
+            let mut cx = Context::from_waker(Waker::noop());
+            assert_eq!(
+                write.as_mut().poll(&mut cx),
+                Poll::Ready(UartOutcome::TimeoutResynchronized)
+            );
+        }
+        assert_eq!(pool.stats().integrity.incomplete, 1);
+        assert_eq!(pool.stats().integrity.accepted_mismatch, 0);
+        assert!(!pool.stats().closed);
+        let checkpoint = block.checkpoint(pool.stats().integrity);
+        assert_eq!(checkpoint.bytes, 5);
+        assert_eq!(checkpoint.crc, crc32(b"INFO\n"));
+    }
+
     #[test]
     fn worst_case_pool_telemetry_remains_one_complete_non_observation_line() {
         let s = Stats {
@@ -1299,6 +1503,8 @@ mod tests {
             handoff_rejections: u32::MAX,
             saturated: true,
             closed: true,
+            #[cfg(feature = "uart-integrity-diagnostic")]
+            integrity: Default::default(),
         };
         let line = diagnostic_stats(s, 64, 8).unwrap();
         assert!(line.len() <= SLOT_BYTES);
