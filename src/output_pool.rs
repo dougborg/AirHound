@@ -1025,6 +1025,86 @@ mod tests {
         }
     }
     #[test]
+    fn mixed_frames_survive_partial_writes_blocking_and_slot_reuse() {
+        use crate::serial_output::{diagnostic, Step};
+        use core::cell::RefCell;
+        let pool = pool::<3, 0>();
+        let _owner = pool.writer_owner().unwrap();
+        let uart = RefCell::new(std::vec::Vec::new());
+        let mut expected = std::vec::Vec::new();
+        let mut cx = Context::from_waker(Waker::noop());
+        for round in 0..64 {
+            let observation = format!(
+                "{{\"type\":\"ble\",\"sequence\":{round},\"name\":\"{}\"}}\n",
+                "x".repeat(round % 97)
+            );
+            let log = diagnostic(
+                log::Level::Info,
+                format_args!("round={round} {{diagnostic}}\nready"),
+            )
+            .unwrap();
+            let following = format!("{{\"type\":\"wifi\",\"sequence\":{round}}}\n");
+            assert!(send(&pool, Kind::Observation, observation.as_bytes(), 0));
+            assert!(send(&pool, Kind::Diagnostic, log.as_slice(), 0));
+            for bytes in [observation.as_bytes(), log.as_slice(), following.as_bytes()] {
+                expected.extend_from_slice(bytes);
+            }
+            for index in 0..3 {
+                let line = pool.take(0).unwrap();
+                let mut calls = 0;
+                let write = line.write_cooperative(
+                    |chunk, accepted| {
+                        calls += 1;
+                        if calls % 2 == 0 {
+                            return Ok::<_, ()>(Step::Blocked);
+                        }
+                        let n = chunk.len().min(1 + calls % 7);
+                        uart.borrow_mut().extend_from_slice(&chunk[..n]);
+                        *accepted = n;
+                        Ok(if n == chunk.len() {
+                            Step::Complete
+                        } else {
+                            Step::Progress
+                        })
+                    },
+                    || 0, // Logical clock held fixed: no elapsed-time success condition.
+                    |_| {},
+                );
+                let mut write = pin!(write);
+                assert_eq!(write.as_mut().poll(&mut cx), Poll::Pending);
+                if index == 0 {
+                    // The first frame is partially emitted. Fill another slot
+                    // while its lease must remain immutable and unrecyclable.
+                    assert!(send(&pool, Kind::Observation, following.as_bytes(), 0));
+                    assert_eq!(pool.stats().occupied, 3);
+                    assert!(matches!(
+                        pool.reserve(Kind::Observation),
+                        Err(Unavailable::Full)
+                    ));
+                }
+                let mut completed = false;
+                for _ in 0..512 {
+                    // Finite causal polling bound, not a time deadline.
+                    if let Poll::Ready(outcome) = write.as_mut().poll(&mut cx) {
+                        assert_eq!(outcome, UartOutcome::Sent);
+                        completed = true;
+                        break;
+                    }
+                }
+                assert!(completed, "writer failed to consume finite short writes");
+            }
+            assert_eq!(uart.borrow().as_slice(), expected.as_slice());
+            assert_eq!(pool.stats().occupied, 0);
+            assert!(!pool.stats().closed);
+        }
+        assert_eq!(pool.stats().drops, 0);
+        assert_eq!(
+            uart.borrow().iter().filter(|&&b| b == b'\n').count(),
+            64 * 3
+        );
+    }
+
+    #[test]
     fn finite_burst_old_four_slots_lose_records_new_pool_preserves_order() {
         let old = pool::<4, 0>();
         let new = pool::<64, 8>();
