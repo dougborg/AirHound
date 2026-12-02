@@ -47,3 +47,5 @@ pub mod watchlist;
 pub mod evidence;
 
 pub mod wifi_frequency;
+
+pub mod ble_health;

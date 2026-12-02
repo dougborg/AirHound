@@ -1,0 +1,27 @@
+{
+  "upstream": "https://github.com/esp-rs/esp-hal",
+  "revision": "c8080c31e98f51730d66a664da79ba6d584094d4",
+  "patch_sha256": "187cebd786c95f3fcbb042ed3c24b68c704db7700c1942b7882b94805ec8fd58",
+  "files": [
+    {
+      "path": "esp-radio/src/ble/mod.rs",
+      "before_sha256": "8133f70d574c03281d278b6339feca2def54c0d6d731c516378499e0543214bd",
+      "after_sha256": "d6fcfe39f38d5363b33927795f50f434b2058ecf6b6277f17d543ef67f795bf5"
+    },
+    {
+      "path": "esp-radio/src/ble/btdm.rs",
+      "before_sha256": "519369eff5a39093d8cfb30f8603e41abc24ed7304577f5304df60e4147c8f53",
+      "after_sha256": "2e9c98d825e3d61be8c1e7195c548824e867e23311329477de3b213eafe07bc0"
+    },
+    {
+      "path": "esp-radio/src/ble/controller/mod.rs",
+      "before_sha256": "d3ceec5c1881af4c78267bd902bd7cdf4e353a8d375a5eb8001d1e119d0d0c0b",
+      "after_sha256": "9ad7408ff18d113c565d105f438058b56bccacabfc7e95e56dc643a7f62fd1c2"
+    },
+    {
+      "path": "esp-radio/src/ble/ingress_queue.rs",
+      "before_sha256": null,
+      "after_sha256": "241d191cbc7d392f401c64405f4dedde782e1afe2f5db663aeb5b24e9ede4194"
+    }
+  ]
+}

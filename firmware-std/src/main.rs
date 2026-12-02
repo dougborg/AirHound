@@ -697,6 +697,7 @@ fn status_thread(output_tx: SyncSender<MsgBuffer>) {
         let heap_free = unsafe { esp_get_free_heap_size() };
 
         let msg = DeviceMessage::Status {
+            ble: None,
             scanning: SCANNING.load(Ordering::Relaxed),
             uptime: uptime_secs(),
             heap_free,
@@ -775,6 +776,7 @@ fn command_thread(cmd_rx: mpsc::Receiver<Option<HostCommand>>, output_tx: SyncSe
         if is_status_request {
             let heap_free = unsafe { esp_get_free_heap_size() };
             let msg = DeviceMessage::Status {
+                ble: None,
                 scanning: SCANNING.load(Ordering::Relaxed),
                 uptime: uptime_secs(),
                 heap_free,

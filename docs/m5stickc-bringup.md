@@ -273,3 +273,21 @@ This change does not enable a watchdog, alter HCI queues, reset on silence, or
 claim to fix the intermittent button/UART freeze. Preserve the previous flash
 image and build evidence before applying a reviewed diagnostic build, then retain
 boot logs and test button/stream continuity during and after a bounded reader.
+
+### Experimental bounded BLE ingress health
+
+The isolated bounded-ingress prototype adds an optional `ble` object to status
+records: `state` is `initializing`, `running`, or `failed`; a failed state carries
+a bounded `reason` code. Optional `ingress` counters describe host queue occupancy,
+reservation, high-water occupancy and rejected legacy advertising packets/reports/bytes.
+`reserved_bytes` is the queue payload reservation, excluding allocator metadata
+and rounding. These are host admission measurements, not RF-loss measurements.
+Older firmware may omit this object; absence is not evidence that BLE is healthy.
+The global `scanning` control remains independent so Wi-Fi can continue after BLE
+failure. Terminal BLE failures are latched until reboot; the prototype stops
+polling BLE tasks without automatically resetting or tearing down the SDK controller.
+Buttons, serial output and Wi-Fi remain scheduled. Wi-Fi fallback failures are
+logged without panicking. This is experimental source behavior, not a claim that
+the intermittent freeze is fixed or that remaining internal heap is sufficient.
+Periodic free-heap samples establish only a sampled minimum, not the lowest
+transient free memory between samples.

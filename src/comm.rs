@@ -329,6 +329,7 @@ mod tests {
     #[test]
     fn serialize_produces_ndjson() {
         let msg = DeviceMessage::Status {
+            ble: None,
             scanning: true,
             uptime: 60,
             heap_free: 32000,
@@ -350,6 +351,7 @@ mod tests {
     #[test]
     fn serialize_returns_none_when_buffer_too_small() {
         let msg = DeviceMessage::Status {
+            ble: None,
             scanning: true,
             uptime: 60,
             heap_free: 32000,

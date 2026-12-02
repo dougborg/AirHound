@@ -165,6 +165,8 @@ pub enum DeviceMessage<'a> {
     /// Device status report
     #[serde(rename = "status")]
     Status {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ble: Option<crate::ble_health::BleHealth>,
         scanning: bool,
         /// Uptime in seconds
         uptime: u32,
@@ -327,6 +329,7 @@ mod tests {
     #[test]
     fn serialize_status_message() {
         let msg = DeviceMessage::Status {
+            ble: None,
             scanning: true,
             uptime: 120,
             heap_free: 48000,

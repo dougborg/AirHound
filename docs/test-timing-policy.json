@@ -197,15 +197,15 @@
       "rule": "clock-read",
       "context_sha256": "5851e20a604741d0e9905158bd027cbe109976870443f7c2d1aca101f307430a"
     },
-    "07f372d64599b03d9fcbfb5211064fdbd95a1d97e3509fdb513e1a5b24c459c0": {
+    "3514cdc066228507f76197b079b4e2f6acba15af642566f3f8134787c279e4e2": {
       "path": "hostd/src/main.rs",
       "scope": "oversized_message_fails_without_writing_partial_json",
       "rule": "clock-reference",
-      "context_sha256": "976f3c378e48d14c1ceefcb5050e7be213e62f614569626111a52412345d8d4d",
+      "context_sha256": "7b29c68043d8170194f3771aebfb9e287e6ced48e4af68ffab845903ea28a83d",
       "category": "fixed-input",
       "reason": "This call supplies one opaque stdInstant origin to command/filter/record emission. Assertions concern payloads, counts, command state, or output errors, not observed real elapsed time. Async tests additionally hold manual_time for Tokio policies; flush/shutdown tests explicitly register and advance virtual timers. Output ts metadata is not a clock-proximity oracle.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-main-final340.json SHA256 78a56603d62bdc6b3c68e10fee8927bbbd6096922b75eb6463acc66fb224756f."
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-main-final340.json SHA256 78a56603d62bdc6b3c68e10fee8927bbbd6096922b75eb6463acc66fb224756f. Context refreshed for optional Status ble:None fixture field only; clock expression and behavior assertions unchanged."
     },
     "09131dd8ef356cbaf99afa33236154d097da21051b1278bd090bef01c151fbf6": {
       "path": "hostd/src/session_runtime/tests.rs",
@@ -2955,15 +2955,15 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root per-site source/caller review approved this exact context; proposal composed25-proposed-dispositions.json SHA256 2cbf7ab08b55d9157c721550099d89d5d186acc83df7e7657047195d85a29a48."
     },
-    "b682e8ffafdb9d36f8702a4748cd517c9a63a27f89e72f6bc102302691392537": {
+    "7b694f8737bee7e8d7891f1d5942b7f6fad4214bc1fa8760020c235f29e32614": {
       "path": "hostd/src/main.rs",
       "scope": "oversized_message_fails_without_writing_partial_json",
       "rule": "clock-read",
-      "context_sha256": "976f3c378e48d14c1ceefcb5050e7be213e62f614569626111a52412345d8d4d",
+      "context_sha256": "7b29c68043d8170194f3771aebfb9e287e6ced48e4af68ffab845903ea28a83d",
       "category": "fixed-input",
       "reason": "This call supplies one opaque stdInstant origin to command/filter/record emission. Assertions concern payloads, counts, command state, or output errors, not observed real elapsed time. Async tests additionally hold manual_time for Tokio policies; flush/shutdown tests explicitly register and advance virtual timers. Output ts metadata is not a clock-proximity oracle.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-main-final340.json SHA256 78a56603d62bdc6b3c68e10fee8927bbbd6096922b75eb6463acc66fb224756f."
+      "review": "Independent root per-site source/caller review approved this exact context; proposal proposed-main-final340.json SHA256 78a56603d62bdc6b3c68e10fee8927bbbd6096922b75eb6463acc66fb224756f. Context refreshed for optional Status ble:None fixture field only; clock expression and behavior assertions unchanged."
     },
     "b732377dd496e9a17998f4e6ae966eb8e007c358d27fa5ed84123d37925be1e9": {
       "path": "hostd/src/rayhunter_source.rs",
