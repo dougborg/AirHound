@@ -1,0 +1,28 @@
+{
+  "status": "isolated pinned dependency integration prototype; not flashed or hardware qualified",
+  "upstream_revision": "c8080c31e98f51730d66a664da79ba6d584094d4",
+  "ingress": "BTDM VHCI callback receives one H4 packet including packet indicator; validate exact event/ACL header length before queue admission. Confirm callback contract against controller bindings before integration.",
+  "discardable": "Only exact-length H4 LE Meta events containing structurally complete legacy advertising reports (all extended advertising reports are protected: a complete-status report can terminate an earlier fragment chain). Fragmented/truncated extended reports, other LE subevents, malformed and unknown packets are never classified as discardable.",
+  "storage": "Single preallocated byte ring and descriptor ring preserve admitted global FIFO order. Advertising has a byte and descriptor ceiling leaving control reserve. No Box, Vec growth, allocation, logging or timer reads in callback. Partial host reads retain a cursor in the same queue.",
+  "overflow": "Advertising beyond its explicit budget is rejected with packet/report/byte counters. Any non-advertising packet that cannot fit, malformed framing, or oversized packet latches a terminal transport error and wakes the consumer. Never silently discard control/ACL and continue a plausible session. No automatic reset.",
+  "control": "Command Complete, Command Status, vendor events, disconnects, connection events, completed-packet credits and ACL retain order and reserve access; no arbitrary prioritization/reordering.",
+  "allocation_failure": "Fallible fixed INTERNAL arena reserved once before callback registration, initialized in place without a queue-sized stack temporary, retained for process lifetime and reused only with unique controller ownership after teardown. Allocation failure returns IngressMemory; application must keep Wi-Fi/UI/UART alive. Queue payload reservation excludes allocator header and rounding. No heap/stack gate reductions; runtime headroom remains a hardware acceptance gate.",
+  "wake": "Wake reader after successful enqueue or first terminal fault, after dropping mutex. Rejected advertising alone does not manufacture a readable packet. Fatal state remains sticky until explicit connector teardown/reinitialization.",
+  "instrumentation": "Fixed saturating counters for admitted/dequeued bytes/packets, advertising rejected packets/reports/bytes, malformed/oversize/control-overflow reason, occupancy/high-water. Sample outside callback into existing diagnostics; no per-packet logs or identifiers.",
+  "integration_gates": "Prototype host tests first; isolated full pinned esp-hal checkout plus narrow patch preserves sibling HAL type graph. No cargo-cache edits or broad in-repo vendor import. Explicit connector error propagation and application task failure handling must be reviewed before integration.",
+  "tests": [
+    "saturation with protected control reserve",
+    "mixed control/ACL/advertising FIFO",
+    "legacy and extended report framing",
+    "fragmented extended reports protected",
+    "malformed and oversized inputs fault explicitly",
+    "partial reads and ring wrap",
+    "sticky faults and bounded counters",
+    "model comparison under deterministic operation sequences",
+    "in-place initialization and metadata reset parity",
+    "injected arena allocation failure",
+    "retained arena reuse makes no second allocation",
+    "mixed read modes fail explicitly"
+  ],
+  "read_modes": "Stream reads preserve partial packet state; switching to packet reads mid-packet latches MixedReadMode rather than returning an invalid suffix."
+}

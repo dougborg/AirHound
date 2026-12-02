@@ -468,6 +468,90 @@
           "type": "string",
           "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
           "description": "Firmware version in semver format (e.g. \"0.1.0\"). Sourced from Cargo.toml via env!(\"CARGO_PKG_VERSION\")."
+        },
+        "ble": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "initializing",
+                "running",
+                "failed"
+              ]
+            },
+            "reason": {
+              "enum": [
+                "ingress_memory",
+                "ingress_malformed",
+                "ingress_oversized",
+                "ingress_protected_overflow",
+                "ingress_reader_buffer_too_small",
+                "initialization_failed",
+                "scan_start_failed",
+                "ingress_mixed_read_mode"
+              ]
+            },
+            "ingress": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reserved_bytes",
+                "queued_bytes",
+                "queued_packets",
+                "rejected_packets",
+                "rejected_reports",
+                "rejected_bytes",
+                "high_bytes",
+                "high_packets"
+              ],
+              "properties": {
+                "reserved_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "queued_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "queued_packets": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "rejected_packets": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "rejected_reports": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "rejected_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "high_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "high_packets": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              }
+            }
+          }
         }
       }
     },

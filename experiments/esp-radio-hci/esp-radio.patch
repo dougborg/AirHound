@@ -1,0 +1,959 @@
+--- a/esp-radio/src/ble/mod.rs
++++ b/esp-radio/src/ble/mod.rs
+@@ -8,8 +8,12 @@
+ #[cfg(bt_controller = "npl")]
+ pub(crate) mod npl;
+ 
+-use alloc::{boxed::Box, collections::vec_deque::VecDeque, vec::Vec};
++use alloc::boxed::Box;
++#[cfg(esp32)]
++mod ingress_queue;
+ use core::mem::MaybeUninit;
++#[cfg(esp32)]
++pub use ingress_queue::{Fault as RxIngressFault, Stats as RxIngressStats};
+ 
+ pub(crate) use ble::{ble_deinit, ble_init, send_hci};
+ use docsplay::Display;
+@@ -58,15 +62,138 @@
+     mac
+ }
+ 
++#[cfg(not(esp32))]
++use alloc::{collections::vec_deque::VecDeque, vec::Vec};
++#[cfg(not(esp32))]
+ struct BleState {
+     pub rx_queue: VecDeque<ReceivedPacket>,
+     pub hci_read_data: Vec<u8>,
+ }
+ 
++#[cfg(not(esp32))]
+ static BT_STATE: NonReentrantMutex<BleState> = NonReentrantMutex::new(BleState {
+     rx_queue: VecDeque::new(),
+     hci_read_data: Vec::new(),
+ });
++
++#[cfg(esp32)]
++type IngressQueue = ingress_queue::Queue<2048, 16>;
++#[cfg(esp32)]
++struct BleState {
++    queue: *mut IngressQueue,
++}
++// SAFETY: arena lives forever; publication and all access are serialized by
++// BT_STATE. Initialization occurs before callback registration, never concurrently.
++#[cfg(esp32)]
++unsafe impl Send for BleState {}
++#[cfg(esp32)]
++static BT_STATE: NonReentrantMutex<BleState> = NonReentrantMutex::new(BleState {
++    queue: core::ptr::null_mut(),
++});
++#[cfg(esp32)]
++fn with_ingress<R>(f: impl FnOnce(&mut IngressQueue) -> R) -> Option<R> {
++    BT_STATE.with(|state| {
++        if state.queue.is_null() {
++            None
++        } else {
++            // SAFETY: initialized before publication; never freed; mutex owns access.
++            Some(f(unsafe { &mut *state.queue }))
++        }
++    })
++}
++/// Aggregate ESP32 host ingress measurements, not RF loss.
++#[cfg(esp32)]
++#[derive(Clone, Copy, Debug)]
++pub struct RxIngressStatus {
++    /// Queue payload reservation; allocator header/rounding are additional.
++    pub reserved_bytes: usize,
++    pub fault: Option<RxIngressFault>,
++    pub bytes: usize,
++    pub packets: usize,
++    pub counters: RxIngressStats,
++}
++#[cfg(esp32)]
++pub fn ingress_status() -> RxIngressStatus {
++    with_ingress(|state| {
++        let (bytes, packets) = state.occupancy();
++        RxIngressStatus {
++            reserved_bytes: core::mem::size_of::<IngressQueue>(),
++            fault: state.fault(),
++            bytes,
++            packets,
++            counters: state.stats(),
++        }
++    })
++    .unwrap_or(RxIngressStatus {
++        reserved_bytes: 0,
++        fault: None,
++        bytes: 0,
++        packets: 0,
++        counters: RxIngressStats::default(),
++    })
++}
++pub(crate) fn reset_ingress() -> Result<(), controller::BleInitError> {
++    #[cfg(esp32)]
++    {
++        // Unique BT peripheral ownership and prior controller teardown exclude
++        // callbacks here. Storage is never freed, including on later init failure.
++        const {
++            assert!(core::mem::align_of::<IngressQueue>() <= 4);
++        }
++        // Status readers also use this mutex. Reset retained storage while
++        // holding it, even though controller callbacks are already excluded.
++        let reused = BT_STATE.with(|state| {
++            if state.queue.is_null() {
++                false
++            } else {
++                unsafe {
++                    (&mut *state.queue).reset();
++                }
++                true
++            }
++        });
++        if !reused {
++            let pointer = unsafe {
++                ingress_queue::prepare_arena(
++                    core::ptr::null_mut(),
++                    |size| crate::compat::malloc::malloc_internal(size),
++                    1024,
++                    4,
++                )
++            }
++            .ok_or(controller::BleInitError::IngressMemory)?;
++            BT_STATE.with(|state| state.queue = pointer);
++        }
++    }
++    Ok(())
++}
++pub(crate) fn ingress_check() -> Result<(), controller::BleConnectorError> {
++    #[cfg(esp32)]
++    if with_ingress(|state| state.fault()).flatten().is_some() {
++        return Err(controller::BleConnectorError::RxIngress);
++    }
++    Ok(())
++}
++#[cfg(esp32)]
++pub(crate) fn receive_hci(data: &[u8]) {
++    let wake = with_ingress(|state| {
++        let failed = state.fault().is_some();
++        match state.push(data) {
++            ingress_queue::Admission::Queued => true,
++            ingress_queue::Admission::Fault(_) => !failed,
++            ingress_queue::Admission::AdvertisingRejected => false,
++        }
++    })
++    .unwrap_or(false);
++    if wake {
++        controller::hci_read_data_available();
++    }
++}
++#[cfg(esp32)]
++pub(crate) fn ingress_fault(fault: RxIngressFault) {
++    with_ingress(|state| state.latch_fault(fault));
++    controller::hci_read_data_available();
++}
+ 
+ static mut HCI_OUT_COLLECTOR: MaybeUninit<HciOutCollector> = MaybeUninit::uninit();
+ 
+@@ -153,33 +280,60 @@
+ /// Checks if there is any HCI data available to read.
+ #[instability::unstable]
+ pub fn have_hci_read_data() -> bool {
+-    BT_STATE.with(|state| !state.rx_queue.is_empty() || !state.hci_read_data.is_empty())
+-}
+-
+-pub(crate) fn read_next(data: &mut [u8]) -> usize {
+-    if let Some(packet) = BT_STATE.with(|state| state.rx_queue.pop_front()) {
+-        data[..packet.data.len()].copy_from_slice(&packet.data[..packet.data.len()]);
+-        packet.data.len()
+-    } else {
+-        0
+-    }
+-}
+-
+-/// Reads the next HCI packet from the BLE controller.
+-#[instability::unstable]
+-pub fn read_hci(data: &mut [u8]) -> usize {
+-    BT_STATE.with(|state| {
+-        if state.hci_read_data.is_empty()
+-            && let Some(packet) = state.rx_queue.pop_front()
+-        {
+-            state.hci_read_data.extend_from_slice(&packet.data);
+-        }
+-
+-        let l = usize::min(state.hci_read_data.len(), data.len());
+-        data[..l].copy_from_slice(&state.hci_read_data[..l]);
+-        state.hci_read_data.drain(..l);
+-        l
+-    })
++    #[cfg(esp32)]
++    {
++        with_ingress(|state| state.ready()).unwrap_or(false)
++    }
++    #[cfg(not(esp32))]
++    {
++        BT_STATE.with(|state| !state.rx_queue.is_empty() || !state.hci_read_data.is_empty())
++    }
++}
++pub(crate) fn read_next(data: &mut [u8]) -> Result<usize, controller::BleConnectorError> {
++    #[cfg(esp32)]
++    {
++        with_ingress(|state| {
++            state
++                .read_packet(data)
++                .map_err(|_| controller::BleConnectorError::RxIngress)
++        })
++        .unwrap_or(Err(controller::BleConnectorError::RxIngress))
++    }
++    #[cfg(not(esp32))]
++    {
++        if let Some(packet) = BT_STATE.with(|state| state.rx_queue.pop_front()) {
++            data[..packet.data.len()].copy_from_slice(&packet.data);
++            Ok(packet.data.len())
++        } else {
++            Ok(0)
++        }
++    }
++}
++/// Read HCI stream bytes or report a terminal ESP32 ingress fault.
++pub fn read_hci(data: &mut [u8]) -> Result<usize, controller::BleConnectorError> {
++    #[cfg(esp32)]
++    {
++        with_ingress(|state| {
++            state
++                .read(data)
++                .map_err(|_| controller::BleConnectorError::RxIngress)
++        })
++        .unwrap_or(Err(controller::BleConnectorError::RxIngress))
++    }
++    #[cfg(not(esp32))]
++    {
++        Ok(BT_STATE.with(|state| {
++            if state.hci_read_data.is_empty()
++                && let Some(packet) = state.rx_queue.pop_front()
++            {
++                state.hci_read_data.extend_from_slice(&packet.data);
++            }
++            let len = usize::min(state.hci_read_data.len(), data.len());
++            data[..len].copy_from_slice(&state.hci_read_data[..len]);
++            state.hci_read_data.drain(..len);
++            len
++        }))
++    }
+ }
+ 
+ fn dump_packet_info(_buffer: &[u8]) {
+--- a/esp-radio/src/ble/btdm.rs
++++ b/esp-radio/src/ble/btdm.rs
+@@ -1,3 +1,4 @@
++#[cfg(not(esp32))]
+ use alloc::boxed::Box;
+ use core::ptr::{NonNull, addr_of, addr_of_mut};
+ 
+@@ -5,11 +6,12 @@
+ use esp_sync::RawMutex;
+ use portable_atomic::{AtomicBool, Ordering};
+ 
+-use super::{Config, ReceivedPacket};
++use super::Config;
++#[cfg(not(esp32))]
++use super::ReceivedPacket;
+ use crate::{
+     ble::{
+-        HCI_OUT_COLLECTOR,
+-        HciOutCollector,
++        HCI_OUT_COLLECTOR, HciOutCollector,
+         btdm::ble_os_adapter_chip_specific::{G_OSI_FUNCS, osi_funcs_s},
+     },
+     compat::common::str_from_c,
+@@ -64,25 +66,38 @@
+ };
+ 
+ extern "C" fn notify_host_send_available() {
++    #[cfg(not(esp32))]
+     trace!("notify_host_send_available");
+ 
+     PACKET_SENT.store(true, Ordering::Relaxed);
+ }
+ 
+ extern "C" fn notify_host_recv(data: *mut u8, len: u16) -> i32 {
++    #[cfg(not(esp32))]
+     trace!("notify_host_recv {:?} {}", data, len);
+ 
+-    let data = unsafe { core::slice::from_raw_parts(data, len as usize) };
+-
+-    let packet = ReceivedPacket {
+-        data: Box::from(data),
+-    };
+-
+-    super::BT_STATE.with(|state| state.rx_queue.push_back(packet));
+-
+-    super::dump_packet_info(data);
+-
+-    crate::ble::controller::hci_read_data_available();
++    #[cfg(esp32)]
++    {
++        if data.is_null() {
++            super::ingress_fault(super::RxIngressFault::Malformed);
++        } else {
++            super::receive_hci(unsafe { core::slice::from_raw_parts(data, len as usize) });
++        }
++    }
++    #[cfg(not(esp32))]
++    {
++        let data = unsafe { core::slice::from_raw_parts(data, len as usize) };
++
++        let packet = ReceivedPacket {
++            data: Box::from(data),
++        };
++
++        super::BT_STATE.with(|state| state.rx_queue.push_back(packet));
++
++        super::dump_packet_info(data);
++
++        crate::ble::controller::hci_read_data_available();
++    }
+ 
+     0
+ }
+--- a/esp-radio/src/ble/controller/mod.rs
++++ b/esp-radio/src/ble/controller/mod.rs
+@@ -1,11 +1,7 @@
+ use core::task::Poll;
+ 
+ use bt_hci::{
+-    ControllerToHostPacket,
+-    FromHciBytes,
+-    FromHciBytesError,
+-    HostToControllerPacket,
+-    WriteHci,
++    ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
+     transport::{Transport, WithIndicator},
+ };
+ use docsplay::Display;
+@@ -13,8 +9,7 @@
+ use esp_phy::PhyInitGuard;
+ 
+ use crate::{
+-    InitializationError,
+-    RadioRefGuard,
++    InitializationError, RadioRefGuard,
+     ble::{Config, InvalidConfigError, have_hci_read_data, read_hci, read_next, send_hci},
+ };
+ 
+@@ -27,6 +22,8 @@
+ 
+     /// Failure during the acquisition or initialization of the global radio hardware: {0}.
+     RadioInit(InitializationError),
++    /// Cannot reserve the fixed internal HCI ingress arena before radio startup.
++    IngressMemory,
+ }
+ 
+ impl core::error::Error for BleInitError {}
+@@ -61,6 +58,7 @@
+         let _guard = RadioRefGuard::new().map_err(BleInitError::RadioInit)?;
+ 
+         config.validate()?;
++        crate::ble::reset_ingress()?;
+ 
+         Ok(Self {
+             _phy_init_guard: crate::ble::ble_init(&config),
+@@ -72,15 +70,16 @@
+     /// Read the next HCI packet from the BLE controller.
+     #[instability::unstable]
+     pub fn next(&mut self, buf: &mut [u8]) -> Result<usize, BleConnectorError> {
+-        Ok(read_next(buf))
++        read_next(buf)
+     }
+ 
+     /// Read from HCI.
+     #[instability::unstable]
+     pub fn read(&mut self, mut buf: &mut [u8]) -> Result<usize, BleConnectorError> {
++        crate::ble::ingress_check()?;
+         let mut total = 0;
+         while !buf.is_empty() {
+-            let len = read_hci(buf);
++            let len = read_hci(buf)?;
+             if len == 0 {
+                 break;
+             }
+@@ -94,6 +93,7 @@
+     /// Read from HCI.
+     #[instability::unstable]
+     pub async fn read_async(&mut self, buf: &mut [u8]) -> Result<usize, BleConnectorError> {
++        crate::ble::ingress_check()?;
+         if buf.is_empty() {
+             return Ok(0);
+         }
+@@ -108,6 +108,7 @@
+     /// Write to HCI.
+     #[instability::unstable]
+     pub fn write(&mut self, buf: &[u8]) -> Result<usize, BleConnectorError> {
++        crate::ble::ingress_check()?;
+         for b in buf {
+             send_hci(&[*b]);
+         }
+@@ -122,6 +123,8 @@
+ pub enum BleConnectorError {
+     /// Unknown BLE error occured.
+     Unknown,
++    /// HCI ingress cannot preserve packet integrity; connector must be stopped.
++    RxIngress,
+ }
+ 
+ impl embedded_io_06::Error for BleConnectorError {
+@@ -194,6 +197,7 @@
+ 
+ impl embedded_io_async_06::Write for BleConnector<'_> {
+     async fn write(&mut self, buf: &[u8]) -> Result<usize, BleConnectorError> {
++        crate::ble::ingress_check()?;
+         send_hci(buf);
+         Ok(buf.len())
+     }
+@@ -212,6 +216,7 @@
+ 
+ impl embedded_io_async_07::Write for BleConnector<'_> {
+     async fn write(&mut self, buf: &[u8]) -> Result<usize, BleConnectorError> {
++        crate::ble::ingress_check()?;
+         send_hci(buf);
+         Ok(buf.len())
+     }
+@@ -271,7 +276,7 @@
+             let rx =
+                 unsafe { &mut *core::ptr::slice_from_raw_parts_mut(rx.as_mut_ptr(), rx.len()) };
+ 
+-            let len = crate::ble::read_next(rx);
++            let len = crate::ble::read_next(rx)?;
+             if let Some(packet) = parse_hci(&rx[..len])? {
+                 return Ok(packet);
+             }
+@@ -280,6 +285,7 @@
+ 
+     /// Write a complete HCI packet from the tx buffer
+     async fn write<T: HostToControllerPacket>(&self, val: &T) -> Result<(), Self::Error> {
++        crate::ble::ingress_check()?;
+         let mut buf: [u8; 259] = [0; 259];
+         let w = WithIndicator::new(val);
+         let len = w.size();
+--- /dev/null
++++ b/esp-radio/src/ble/ingress_queue.rs
+@@ -0,0 +1,521 @@
++//! Allocation-free H4 ingress prototype; not wired into firmware.
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Fault {
++    Malformed,
++    Oversized,
++    ProtectedOverflow,
++    ReaderBufferTooSmall,
++    MixedReadMode,
++}
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Admission {
++    Queued,
++    AdvertisingRejected,
++    Fault(Fault),
++}
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Stats {
++    pub queued_packets: u32,
++    pub read_packets: u32,
++    pub rejected_packets: u32,
++    pub rejected_reports: u32,
++    pub rejected_bytes: u32,
++    pub high_bytes: usize,
++    pub high_packets: usize,
++}
++
++/// Only valid legacy advertising reports can be rejected independently. Every
++/// extended report is protected: even complete status may terminate a fragment
++/// chain, so rejecting it without chain state can corrupt host reassembly. Unknown packet indicators are protected opaque data.
++fn advertising_reports(data: &[u8]) -> Result<Option<u8>, Fault> {
++    let Some(&kind) = data.first() else {
++        return Err(Fault::Malformed);
++    };
++    match kind {
++        4 => {
++            if data.len() < 3 || data.len() != 3 + usize::from(data[2]) {
++                return Err(Fault::Malformed);
++            }
++            if data[1] != 0x3e {
++                return Ok(None);
++            }
++            if data.len() < 4 {
++                return Err(Fault::Malformed);
++            }
++            let subevent = data[3];
++            if subevent != 2 && subevent != 0x0d {
++                return Ok(None);
++            }
++            if data.len() < 5 || data[4] == 0 {
++                return Err(Fault::Malformed);
++            }
++            let count = data[4];
++            let mut remaining = &data[5..];
++            let mut complete = true;
++            for _ in 0..count {
++                let (header, length_offset, trailer) = if subevent == 2 {
++                    (9, 8, 1)
++                } else {
++                    (24, 23, 0)
++                };
++                if remaining.len() < header {
++                    return Err(Fault::Malformed);
++                }
++                if subevent == 2 {
++                    if remaining[length_offset] > 31 {
++                        return Err(Fault::Malformed);
++                    }
++                    // Unknown event/address semantics are protected, never lossy.
++                    complete &= remaining[0] <= 4 && remaining[1] <= 3;
++                }
++                if subevent == 0x0d {
++                    let event_type = u16::from_le_bytes([remaining[0], remaining[1]]);
++                    complete &= event_type & !0x1f == 0;
++                }
++                let size = header + usize::from(remaining[length_offset]) + trailer;
++                if remaining.len() < size {
++                    return Err(Fault::Malformed);
++                }
++                remaining = &remaining[size..];
++            }
++            if !remaining.is_empty() {
++                return Err(Fault::Malformed);
++            }
++            // A complete-status extended report may terminate a prior fragment
++            // chain. Protect every extended report until admission is chain-aware.
++            Ok((complete && subevent == 2).then_some(count))
++        }
++        2 | 5 => {
++            if data.len() < 5 {
++                return Err(Fault::Malformed);
++            }
++            let length = u16::from_le_bytes([data[3], data[4]]);
++            let length = if kind == 5 { length & 0x3fff } else { length };
++            if data.len() != 5 + usize::from(length) {
++                return Err(Fault::Malformed);
++            }
++            Ok(None)
++        }
++        3 => {
++            if data.len() < 4 || data.len() != 4 + usize::from(data[3]) {
++                return Err(Fault::Malformed);
++            }
++            Ok(None)
++        }
++        _ => Ok(None),
++    }
++}
++
++pub struct Queue<const B: usize, const N: usize> {
++    bytes: [u8; B],
++    lengths: [usize; N],
++    read_byte: usize,
++    used: usize,
++    front: usize,
++    count: usize,
++    reserve_bytes: usize,
++    reserve_packets: usize,
++    partial_packet: bool,
++    fault: Option<Fault>,
++    stats: Stats,
++}
++impl<const B: usize, const N: usize> Queue<B, N> {
++    #[cfg(test)]
++    pub const fn new(reserve_bytes: usize, reserve_packets: usize) -> Self {
++        assert!(B > 0 && N > 0 && reserve_bytes <= B && reserve_packets <= N);
++        Self {
++            bytes: [0; B],
++            lengths: [0; N],
++            read_byte: 0,
++            used: 0,
++            front: 0,
++            count: 0,
++            reserve_bytes,
++            reserve_packets,
++            partial_packet: false,
++            fault: None,
++            stats: Stats {
++                queued_packets: 0,
++                read_packets: 0,
++                rejected_packets: 0,
++                rejected_reports: 0,
++                rejected_bytes: 0,
++                high_bytes: 0,
++                high_packets: 0,
++            },
++        }
++    }
++    /// Initialize an exclusively owned, correctly aligned arena without a large
++    /// temporary. Caller must provide size_of::<Self>() writable bytes.
++    pub unsafe fn init_in_place(ptr: *mut Self, reserve_bytes: usize, reserve_packets: usize) {
++        assert!(B > 0 && N > 0 && reserve_bytes <= B && reserve_packets <= N);
++        unsafe {
++            core::ptr::addr_of_mut!((*ptr).bytes).write_bytes(0, 1);
++            core::ptr::addr_of_mut!((*ptr).lengths).write_bytes(0, 1);
++            core::ptr::addr_of_mut!((*ptr).read_byte).write(0);
++            core::ptr::addr_of_mut!((*ptr).used).write(0);
++            core::ptr::addr_of_mut!((*ptr).front).write(0);
++            core::ptr::addr_of_mut!((*ptr).count).write(0);
++            core::ptr::addr_of_mut!((*ptr).reserve_bytes).write(reserve_bytes);
++            core::ptr::addr_of_mut!((*ptr).reserve_packets).write(reserve_packets);
++            core::ptr::addr_of_mut!((*ptr).partial_packet).write(false);
++            core::ptr::addr_of_mut!((*ptr).fault).write(None);
++            core::ptr::addr_of_mut!((*ptr).stats).write(Stats::default());
++        }
++    }
++    pub fn reset(&mut self) {
++        self.read_byte = 0;
++        self.used = 0;
++        self.front = 0;
++        self.count = 0;
++        self.partial_packet = false;
++        self.fault = None;
++        self.stats = Stats::default();
++    }
++    fn fail(&mut self, fault: Fault) -> Admission {
++        self.fault = Some(fault);
++        Admission::Fault(fault)
++    }
++    pub fn push(&mut self, data: &[u8]) -> Admission {
++        if let Some(fault) = self.fault {
++            return Admission::Fault(fault);
++        }
++        let reports = match advertising_reports(data) {
++            Ok(v) => v,
++            Err(e) => return self.fail(e),
++        };
++        if data.len() > B {
++            return self.fail(Fault::Oversized);
++        }
++        if let Some(reports) = reports {
++            if data.len() > B - self.reserve_bytes - self.used.min(B - self.reserve_bytes)
++                || self.count >= N - self.reserve_packets
++            {
++                self.stats.rejected_packets = self.stats.rejected_packets.saturating_add(1);
++                self.stats.rejected_reports = self
++                    .stats
++                    .rejected_reports
++                    .saturating_add(u32::from(reports));
++                self.stats.rejected_bytes =
++                    self.stats.rejected_bytes.saturating_add(data.len() as u32);
++                return Admission::AdvertisingRejected;
++            }
++        }
++        if data.len() > B - self.used || self.count == N {
++            return self.fail(Fault::ProtectedOverflow);
++        }
++        let tail = (self.read_byte + self.used) % B;
++        for (offset, byte) in data.iter().enumerate() {
++            self.bytes[(tail + offset) % B] = *byte
++        }
++        self.lengths[(self.front + self.count) % N] = data.len();
++        self.count += 1;
++        self.used += data.len();
++        self.stats.queued_packets = self.stats.queued_packets.saturating_add(1);
++        self.stats.high_bytes = self.stats.high_bytes.max(self.used);
++        self.stats.high_packets = self.stats.high_packets.max(self.count);
++        Admission::Queued
++    }
++    /// Stream read retains a packet cursor without allocating a second Vec.
++    pub fn read(&mut self, output: &mut [u8]) -> Result<usize, Fault> {
++        if let Some(fault) = self.fault {
++            return Err(fault);
++        }
++        if self.count == 0 {
++            return Ok(0);
++        }
++        let len = self.lengths[self.front].min(output.len());
++        for (offset, byte) in output[..len].iter_mut().enumerate() {
++            *byte = self.bytes[(self.read_byte + offset) % B]
++        }
++        self.read_byte = (self.read_byte + len) % B;
++        self.used -= len;
++        self.lengths[self.front] -= len;
++        if len != 0 {
++            self.partial_packet = self.lengths[self.front] != 0;
++        }
++        if self.lengths[self.front] == 0 {
++            self.front = (self.front + 1) % N;
++            self.count -= 1;
++            self.stats.read_packets = self.stats.read_packets.saturating_add(1);
++        }
++        Ok(len)
++    }
++    pub fn read_packet(&mut self, output: &mut [u8]) -> Result<usize, Fault> {
++        if let Some(fault) = self.fault {
++            return Err(fault);
++        }
++        if self.partial_packet {
++            self.fault = Some(Fault::MixedReadMode);
++            return Err(Fault::MixedReadMode);
++        }
++        if self.count > 0 && output.len() < self.lengths[self.front] {
++            self.fault = Some(Fault::ReaderBufferTooSmall);
++            return Err(Fault::ReaderBufferTooSmall);
++        }
++        self.read(output)
++    }
++    pub fn fault(&self) -> Option<Fault> {
++        self.fault
++    }
++    pub fn latch_fault(&mut self, fault: Fault) {
++        if self.fault.is_none() {
++            self.fault = Some(fault);
++        }
++    }
++    pub fn ready(&self) -> bool {
++        self.fault.is_some() || self.count != 0
++    }
++    pub fn stats(&self) -> Stats {
++        self.stats
++    }
++    pub fn occupancy(&self) -> (usize, usize) {
++        (self.used, self.count)
++    }
++}
++
++/// Reserve once before controller callbacks exist. The allocator must return
++/// null or exclusive, aligned storage of the requested size retained forever.
++/// Existing arenas may only be reset after prior controller teardown excludes
++/// callbacks. This function never frees published storage.
++pub unsafe fn prepare_arena<const B: usize, const N: usize>(
++    existing: *mut Queue<B, N>,
++    allocate: impl FnOnce(usize) -> *mut u8,
++    reserve_bytes: usize,
++    reserve_packets: usize,
++) -> Option<*mut Queue<B, N>> {
++    if !existing.is_null() {
++        unsafe {
++            (&mut *existing).reset();
++        }
++        return Some(existing);
++    }
++    let pointer = allocate(core::mem::size_of::<Queue<B, N>>()).cast::<Queue<B, N>>();
++    if pointer.is_null() {
++        return None;
++    }
++    unsafe {
++        Queue::init_in_place(pointer, reserve_bytes, reserve_packets);
++    }
++    Some(pointer)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn adv() -> Vec<u8> {
++        vec![4, 0x3e, 12, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 200]
++    }
++    fn extended(status: u8) -> Vec<u8> {
++        let mut data = vec![4, 0x3e, 26, 0x0d, 1];
++        data.extend_from_slice(&[0; 24]);
++        data[5] = status;
++        data
++    }
++    #[test]
++    fn reports_classified_exactly_and_fragments_protected() {
++        assert_eq!(advertising_reports(&adv()), Ok(Some(1)));
++        assert_eq!(advertising_reports(&extended(0)), Ok(None));
++        for status in [0x20, 0x40, 0x60, 0x80] {
++            assert_eq!(advertising_reports(&extended(status)), Ok(None));
++        }
++        for mut data in [adv(), extended(0)] {
++            data.push(0);
++            assert_eq!(advertising_reports(&data), Err(Fault::Malformed));
++            data[2] += 1;
++            assert_eq!(advertising_reports(&data), Err(Fault::Malformed));
++        }
++        assert_eq!(advertising_reports(&[4, 0x0e, 1, 0]), Ok(None));
++        assert_eq!(advertising_reports(&[2, 0, 0, 1, 0, 8]), Ok(None));
++    }
++    #[test]
++    fn advertising_saturation_preserves_control_fifo_and_reserve() {
++        let mut q = Queue::<64, 4>::new(32, 2);
++        let ad = adv();
++        assert_eq!(q.push(&ad), Admission::Queued);
++        assert_eq!(q.push(&ad), Admission::Queued);
++        assert_eq!(q.push(&ad), Admission::AdvertisingRejected);
++        let complete = [4, 0x0e, 1, 9];
++        let acl = [2, 0, 0, 1, 0, 7];
++        assert_eq!(q.push(&complete), Admission::Queued);
++        assert_eq!(q.push(&acl), Admission::Queued);
++        let mut out = [0; 64];
++        for expected in [ad.as_slice(), ad.as_slice(), &complete, &acl] {
++            let n = q.read(&mut out).unwrap();
++            assert_eq!(&out[..n], expected);
++        }
++        assert_eq!(q.occupancy(), (0, 0));
++        assert!(!q.ready());
++        assert_eq!(q.stats().rejected_packets, 1);
++        assert_eq!(q.stats().rejected_reports, 1);
++    }
++    #[test]
++    fn protected_overflow_is_sticky_not_silent_packet_loss() {
++        let mut q = Queue::<8, 2>::new(4, 1);
++        let control = [4, 0x0f, 1, 0];
++        assert_eq!(q.push(&control), Admission::Queued);
++        assert_eq!(q.push(&control), Admission::Queued);
++        assert_eq!(q.push(&control), Admission::Fault(Fault::ProtectedOverflow));
++        assert!(q.ready());
++        assert_eq!(q.read(&mut [0; 8]), Err(Fault::ProtectedOverflow));
++        assert_eq!(q.push(&adv()), Admission::Fault(Fault::ProtectedOverflow));
++    }
++    #[test]
++    fn malformed_and_oversized_packets_do_not_get_advertising_drop_treatment() {
++        let mut q = Queue::<8, 2>::new(0, 0);
++        assert_eq!(q.push(&[4, 0x3e, 2, 2]), Admission::Fault(Fault::Malformed));
++        let mut q = Queue::<8, 2>::new(0, 0);
++        assert_eq!(q.push(&adv()), Admission::Fault(Fault::Oversized));
++    }
++    #[test]
++    fn partial_reads_wrap_and_preserve_packet_order_without_allocations() {
++        let mut q = Queue::<19, 4>::new(0, 0);
++        let control = [4, 0xff, 3, 7, 8, 9];
++        for _ in 0..50 {
++            assert_eq!(q.push(&control), Admission::Queued);
++            let mut first = [0; 2];
++            assert_eq!(q.read(&mut first), Ok(2));
++            assert_eq!(first, [4, 0xff]);
++            assert_eq!(q.push(&control), Admission::Queued);
++            let mut rest = [0; 16];
++            assert_eq!(q.read(&mut rest), Ok(4));
++            assert_eq!(&rest[..4], &control[2..]);
++            assert_eq!(q.read(&mut rest), Ok(6));
++            assert_eq!(&rest[..6], &control);
++            assert_eq!(q.occupancy(), (0, 0));
++        }
++        assert_eq!(q.stats().read_packets, 100);
++    }
++    #[test]
++    fn multi_report_events_account_every_rejected_report() {
++        let one = adv();
++        let mut multi = vec![4, 0x3e, 22, 2, 2];
++        multi.extend_from_slice(&one[5..]);
++        multi.extend_from_slice(&one[5..]);
++        assert_eq!(advertising_reports(&multi), Ok(Some(2)));
++        let mut q = Queue::<64, 4>::new(48, 1);
++        assert_eq!(q.push(&multi), Admission::AdvertisingRejected);
++        assert_eq!(q.stats().rejected_reports, 2);
++        assert_eq!(q.stats().rejected_bytes, 25);
++        q.stats.rejected_packets = u32::MAX;
++        q.stats.rejected_reports = u32::MAX;
++        q.stats.rejected_bytes = u32::MAX;
++        assert_eq!(q.push(&multi), Admission::AdvertisingRejected);
++        assert_eq!(q.stats().rejected_packets, u32::MAX);
++        assert_eq!(q.stats().rejected_reports, u32::MAX);
++        assert_eq!(q.stats().rejected_bytes, u32::MAX);
++    }
++    #[test]
++    fn deterministic_operations_match_fifo_model_across_many_wraps() {
++        use std::collections::VecDeque;
++        let mut q = Queue::<97, 9>::new(24, 2);
++        let mut model: VecDeque<Vec<u8>> = VecDeque::new();
++        let mut state = 12345u32;
++        for step in 0..5000 {
++            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
++            if state & 1 == 0 && q.occupancy().0 < 59 && q.occupancy().1 < 6 {
++                let packet = if step % 3 == 0 {
++                    adv()
++                } else {
++                    vec![4, 0xff, 3, step as u8, 7, 8]
++                };
++                assert_eq!(q.push(&packet), Admission::Queued);
++                model.push_back(packet);
++            } else {
++                let mut output = [0; 7];
++                let capacity = (state as usize % 7) + 1;
++                let n = q.read(&mut output[..capacity]).unwrap();
++                if let Some(front) = model.front_mut() {
++                    let expected = capacity.min(front.len());
++                    assert_eq!(n, expected);
++                    assert_eq!(&output[..n], &front[..n]);
++                    front.drain(..n);
++                    if front.is_empty() {
++                        model.pop_front();
++                    }
++                } else {
++                    assert_eq!(n, 0);
++                }
++            }
++            assert_eq!(
++                q.occupancy(),
++                (model.iter().map(Vec::len).sum(), model.len())
++            );
++        }
++    }
++    #[test]
++    fn legacy_reserved_semantics_protected_and_oversize_data_faults() {
++        let mut data = adv();
++        data[5] = 5;
++        assert_eq!(advertising_reports(&data), Ok(None));
++        data = adv();
++        data[6] = 255;
++        assert_eq!(advertising_reports(&data), Ok(None));
++        data = adv();
++        data[13] = 32;
++        data[2] += 32;
++        data.splice(14..14, [0; 32]);
++        assert_eq!(advertising_reports(&data), Err(Fault::Malformed));
++    }
++    #[test]
++    fn empty_read_and_fault_after_partial_packet_preserve_error() {
++        let mut q = Queue::<32, 4>::new(0, 0);
++        let data = adv();
++        assert_eq!(q.push(&data), Admission::Queued);
++        assert_eq!(q.read(&mut []), Ok(0));
++        assert_eq!(q.occupancy(), (15, 1));
++        assert_eq!(q.read(&mut [0; 2]), Ok(2));
++        q.latch_fault(Fault::Malformed);
++        assert_eq!(q.read(&mut [0; 32]), Err(Fault::Malformed));
++        assert_eq!(q.occupancy(), (13, 1));
++        let mut q = Queue::<32, 4>::new(0, 0);
++        q.push(&data);
++        assert_eq!(q.read_packet(&mut [0; 2]), Err(Fault::ReaderBufferTooSmall));
++        assert_eq!(q.occupancy(), (15, 1));
++    }
++    #[test]
++    fn arena_failure_initialization_and_reuse_are_causal() {
++        use core::mem::MaybeUninit;
++        let mut storage = MaybeUninit::<Queue<64, 4>>::uninit();
++        let failed = unsafe {
++            prepare_arena::<64, 4>(core::ptr::null_mut(), |_| core::ptr::null_mut(), 32, 2)
++        };
++        assert!(failed.is_none());
++        let pointer = unsafe {
++            prepare_arena::<64, 4>(
++                core::ptr::null_mut(),
++                |size| {
++                    assert_eq!(size, core::mem::size_of::<Queue<64, 4>>());
++                    storage.as_mut_ptr().cast()
++                },
++                32,
++                2,
++            )
++            .unwrap()
++        };
++        let queue = unsafe { &mut *pointer };
++        assert_eq!(queue.occupancy(), (0, 0));
++        assert_eq!(queue.stats(), Stats::default());
++        queue.push(&adv());
++        queue.read(&mut [0; 2]).unwrap();
++        queue.latch_fault(Fault::Malformed);
++        let same = unsafe {
++            prepare_arena(pointer, |_| panic!("reuse must not allocate"), 32, 2).unwrap()
++        };
++        assert_eq!(same, pointer);
++        let queue = unsafe { &mut *same };
++        assert_eq!(queue.fault(), None);
++        assert_eq!(queue.occupancy(), (0, 0));
++        queue.push(&adv());
++        let mut full = [0; 64];
++        assert_eq!(queue.read_packet(&mut full), Ok(15));
++    }
++    #[test]
++    fn switching_to_packet_reads_mid_packet_is_terminal() {
++        let mut queue = Queue::<64, 4>::new(0, 0);
++        queue.push(&adv());
++        queue.read(&mut [0; 2]).unwrap();
++        assert_eq!(queue.read_packet(&mut [0; 64]), Err(Fault::MixedReadMode));
++    }
++}

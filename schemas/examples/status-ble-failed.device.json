@@ -1,0 +1,23 @@
+{
+  "type": "status",
+  "scanning": true,
+  "uptime": 120,
+  "heap_free": 1300,
+  "ble_clients": 0,
+  "board": "m5stickc_plus2",
+  "version": "0.2.0",
+  "ble": {
+    "state": "failed",
+    "reason": "ingress_protected_overflow",
+    "ingress": {
+      "reserved_bytes": 2168,
+      "queued_bytes": 2048,
+      "queued_packets": 16,
+      "rejected_packets": 20,
+      "rejected_reports": 22,
+      "rejected_bytes": 500,
+      "high_bytes": 2048,
+      "high_packets": 16
+    }
+  }
+}
