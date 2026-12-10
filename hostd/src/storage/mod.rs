@@ -125,11 +125,35 @@ pub struct RunPage {
     pub has_more: bool,
 }
 
+// A fork or dup can retain this open file description beyond Store's lifetime.
+// Unlock explicitly so incidental descriptors cannot keep the writer lease alive.
+// Only this private, non-Clone guard owns the lease.
+struct WriterLock(File);
+impl WriterLock {
+    fn acquire(file: File) -> io::Result<Self> {
+        // SAFETY: this owned descriptor remains open throughout the call.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "database already has a writer",
+            ));
+        }
+        Ok(Self(file))
+    }
+}
+impl Drop for WriterLock {
+    fn drop(&mut self) {
+        // SAFETY: the descriptor is live and this guard acquired the lock.
+        // File closes afterward, including when Store construction fails.
+        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
 /// One writer owner per database. The advisory lock outlives the SQLite connection.
 /// Readers use `Reader`; opening a second writer must never interrupt a live run.
 pub struct Store {
     connection: Connection,
-    _owner: File,
+    _owner: WriterLock,
 }
 impl Store {
     pub fn open(path: &Path) -> io::Result<Self> {
@@ -172,13 +196,7 @@ impl Store {
         if !owner.metadata()?.is_file() {
             return Err(invalid("database ownership lock must be a regular file"));
         }
-        // SAFETY: the descriptor is live; the nonblocking lock belongs to this handle.
-        if unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "database already has a writer",
-            ));
-        }
+        let owner = WriterLock::acquire(owner)?;
         // Keep our ownership lock off the database inode: on macOS flock can
         // conflict with SQLite's locks. Never unlink this sidecar while in use.
         let file = options.open(&path)?;
