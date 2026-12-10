@@ -37,3 +37,88 @@ Run the deterministic checks locally:
 cargo test --locked --lib --no-default-features --features uart-integrity-diagnostic
 python3 -B -m unittest discover -s experiments/uart-integrity -p test_verify.py
 ```
+
+## Bounded M5 observer
+
+`observe.py` reuses `scripts/sniffle-source.py`'s cooperative serial lease,
+`scripts/monitor-firmware.py`, and the strict verifier above. It is an experimental
+physical diagnostic for `m5stickc_plus2` at 460800 baud, not a general capture
+service. Review device ownership and firmware provenance separately before using
+it. It does not build or flash firmware or stop a running capture service.
+
+The current physical ownership check uses macOS `/usr/sbin/lsof -X -t` and checks
+both `/dev/cu.*` and `/dev/tty.*` aliases. Linux hardware operation has not been
+verified. A successful cooperative lease does not exclude unrelated programs;
+the descriptor query is an additional point-in-time gate, not an exclusive
+system-wide ownership guarantee. The service must report `active=false` and
+`storage_recovery.pending=false`; any ownership-query output, warning, or
+unexpected exit status prevents opening the port.
+
+Use Python 3 with `pyserial` installed. Supply the reviewed repository checkout,
+existing service executable and socket, expected firmware version, and an unused
+output directory explicitly. For example, from that checkout (substitute your
+reviewed service, socket, and device):
+
+```sh
+python3 experiments/uart-integrity/observe.py \
+  --source "$PWD" --output target/hardware/uart-observation \
+  --service /path/to/airhound --socket /path/to/service.sock \
+  --port /dev/cu.YOUR_DEVICE --version 0.2.0 --seconds 60
+```
+
+The default attaches without requesting a reset; DTR and RTS are set false before
+opening. `--reset` explicitly requests one RTS pulse and a fresh-boot comparison
+(minimum 60 seconds), requiring a sequence-zero first valid checkpoint and boot
+identity, firmware evidence and PSRAM evidence. Reset changes device state and
+cannot establish what happened before the reset. Serial adapters may have their
+own open-time line behavior; the software's absence of a requested pulse is not
+a physical guarantee against a reset.
+
+`--provenance FILE` copies a separately reviewed JSON provenance record into the
+receipt; without it, binary identity is explicitly unknown. `--continuity-from
+FILE` accepts a separately reviewed preceding replay JSON containing
+`raw_sha256`, `receipt_sha256`, `last_epoch` (16 lowercase hex digits),
+`last_sequence` (integer), and `last_reported_uptime` (nonnegative integer).
+The replay JSON must sit alongside its original `serial.raw` and `result.json`;
+the observer verifies both hashes before acquiring the lease. This script does
+not produce or independently authenticate that replay JSON. Continuity forbids
+reset, requires the next acquired checkpoint to have the same reported epoch and
+an advancing sequence, checks advancing uptime, and rejects coverage gaps over
+45 seconds. The interval between captures remains unobserved and an epoch is not
+a globally unique identity.
+
+The output contains untouched `serial.raw`, extracted `diagnostics.txt` when
+present, and atomically replaced `result.json`. Keep these local: raw captures
+and receipts can contain nearby device identifiers, private paths and provenance.
+The observation has a logical duration of 30–1200 seconds and a 64 MiB
+raw-byte limit. A host read can cross the requested duration; the loop deadline
+is not a hard real-time guarantee. Acceptance trials require a separately
+reviewed independent external watchdog to enforce their physical time bound;
+this observer does not provide that watchdog. Failed reads and interruptions retain a terminal receipt
+when the process can execute cleanup; hard termination cannot guarantee one.
+
+Checkpoint acquisition uses a 64 KiB cutoff for acquiring a complete valid
+marker, then supplies only the suffix beginning with that header-CRC-valid marker
+to the unchanged strict verifier. The incoming read is retained before checking
+the cutoff: if acquisition fails, its retained unknown prefix can exceed 64 KiB
+by up to 4095 bytes from the final 4096-byte read. Markers ending beyond the
+cutoff cannot establish an anchor. The prefix remains unverified in `serial.raw`.
+The final tail remains unverified unless closed by a valid checkpoint. In passive
+mode the expected `missing_initial_checkpoint` is excluded only from the separate
+`anchored_blocks_passed` assessment; the verifier's own errors and strict verdict
+are retained. `whole_stream_passed` additionally requires no excluded prefix.
+`bounded_observation_completed` describes completion of the selected mode, and
+exit zero reports that completion; neither means whole-stream integrity passed.
+The top-level `passed` always remains false because this diagnostic grants no
+endurance or whole-device acceptance. RF loss, manual controls and transport-fault
+localization remain outside its scope.
+
+All observer correctness tests use an injected clock, synthetic serial events,
+and mocked ownership/service operations. They open no device, wait for no wall
+clock deadline, and require no installed serial package. Physical observation
+durations are separate from these causal tests. Run the verifier and observer
+checks together:
+
+```sh
+python3 -B -m unittest discover -s experiments/uart-integrity -p 'test_*.py'
+```

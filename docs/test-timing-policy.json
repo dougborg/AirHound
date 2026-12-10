@@ -14,7 +14,8 @@
     "scripts/check-release-assets.py": "Imported by test_release_assets.py; explicit helper coverage.",
     "apps/macos/build-metadata.py": "Imported by BuildMetadataTests/test_build_metadata.py; scan provenance helpers exercised by tests.",
     "scripts/compile-signatures.py": "Imported by signatures/tests/test_compiler.py; scan signature compiler helpers exercised by tests.",
-    "companions/flipper/scripts/build-diagnostic.py": "Imported by test-diagnostic-artifacts.py; scan artifact verification helpers exercised by tests."
+    "companions/flipper/scripts/build-diagnostic.py": "Imported by test-diagnostic-artifacts.py; scan artifact verification helpers exercised by tests.",
+    "experiments/uart-integrity/observe.py": "Imported by test_observe.py; physical observation deadlines and reset pulse use an injected clock in causal unit tests."
   },
   "dispositions": {
     "7fcd9bfaedb6c14f42493c527704cd6510476077c80d660f5258f72080a59515": {
@@ -4676,6 +4677,96 @@
       "reason": "These expressions assert the timeout argument passed to an injected fixture hook (2 or 15), not elapsed time. The positive hook waits for actual completion with a separate 30 s hang guard; timeout hooks inject expiration after READY. Descendant cleanup additionally waits for child startup, verifies exact first inventory and successful owned TERM delivery, then observes actual parent reap. The forced startup-ordering test uses explicit state and no clock; no production timeout is weakened.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root exact-context review approved proposal SHA256 571e55aaa09c110f4b1955fccbb3a9c9dee489e0a053e28c4bcec5e5bd89c631 after reading the composed source and callback control flow. Exact fixture-only synchronous signal handshake reviewed; timeout assertions and outer hang guards unchanged."
+    },
+    "fff2b212d6d8e7fd4016903eadd5fa7f4288ebdbb6887f7d1d98661e38b6f575": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "delay-import",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "c1ba186e5cab83fa8e0c564eb92ddcdbc53ff5fc322562b5b588ac720e7eef44": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "ba2396af98a14ffbf9ddd191cf63536e12ff3d3163b485dc045f5935184d19b4": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "delay-or-deadline",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "a7999922a8cdb18f8a485a6999ce7395fa2381b219bb4227e39105bb8d052ab3": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "e315e8342cd5726f6efb88522c540cfa045fe2dd342895c5df3f9cd1638cfbd6": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "681f5babc86020353e3c51722a71188b39b5ece863ba46adc0e31c7986842bd2": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "76341be66450b29a4e93be585839ff2673bc439e7c4ce137c547d5231635c2c5": {
+      "path": "experiments/uart-integrity/observe.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "3ab79dc6d9371c4be4a6b55b39e4684629e1503166e593fd9f703be9eaee4c3e",
+      "category": "benchmark-or-physical",
+      "reason": "Physical observation deadlines and explicit reset pulse are hardware diagnostic behavior. Every observer invocation in test_observe.py replaces observe.time with Clock, so correctness depends on scripted serial events and scalar clock advancement, never wall-clock waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "51e7a98067c5222eddfacd5e2afdb345abaa8d03985bf9f8d05acb728656892f": {
+      "path": "experiments/uart-integrity/test_observe.py",
+      "scope": "fixture-file",
+      "rule": "clock-reference",
+      "context_sha256": "4af4f1d132e39a937622911a861831ba5228f6a2aaee7d6907187cdf1408cd51",
+      "category": "virtual-time",
+      "reason": "The injected Clock methods return or increment a scalar controlled by synthetic serial events; sleep advances virtual time without waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+    },
+    "75f2d683b201e8c7725b47919ae30e08fd43d50e74b2d1df877c772a0f2c910b": {
+      "path": "experiments/uart-integrity/test_observe.py",
+      "scope": "fixture-file",
+      "rule": "delay-or-deadline",
+      "context_sha256": "4af4f1d132e39a937622911a861831ba5228f6a2aaee7d6907187cdf1408cd51",
+      "category": "virtual-time",
+      "reason": "The injected Clock methods return or increment a scalar controlled by synthetic serial events; sleep advances virtual time without waiting.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
     }
   },
   "migration_baseline": {
