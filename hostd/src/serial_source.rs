@@ -48,8 +48,22 @@ fn health(control: &ScanControl, phase: Phase, reason: &'static str) {
     control.set_health(Scanner::Ble, phase, reason);
 }
 
-fn project_ble(control: &ScanControl, ble: &device_stream::BleHealth, scanning: bool) {
+fn project_ble(
+    control: &ScanControl,
+    ble: &device_stream::BleHealth,
+    scanning: bool,
+    enabled: bool,
+) {
     use device_stream::BleState;
+    // Pausing host ingestion cannot hide a failure of the autonomous radio.
+    if !enabled && ble.state != BleState::Failed {
+        control.set_health(
+            Scanner::Ble,
+            Phase::Paused,
+            "serial_ingestion_paused_device_continues",
+        );
+        return;
+    }
     if !scanning && ble.state != BleState::Failed {
         control.set_health(Scanner::Ble, Phase::Paused, "firmware_scanning_disabled");
         return;
@@ -209,9 +223,7 @@ async fn consume<R: AsyncRead + Unpin>(
                 if current.shutdown{return Ok(());}
                 line.clear();discard=true;
                 health(control,if current.enabled{Phase::Initializing}else{Phase::Paused},if current.enabled{"serial_waiting_for_records"}else{"serial_ingestion_paused_device_continues"});
-                if current.enabled {
-                    if let Some(ble) = &stats.ble { project_ble(control, ble, stats.scanning.unwrap_or(true)); }
-                }
+                if let Some(ble) = &stats.ble { project_ble(control, ble, stats.scanning.unwrap_or(true), current.enabled); }
                 control.set_receiver_availability(if current.enabled{"initializing"}else{"paused"});
                 let _=tx.send(stats.status(if current.enabled{"resuming"}else{"paused"})).await;
                 continue;
@@ -276,6 +288,12 @@ async fn consume<R: AsyncRead + Unpin>(
                                 Phase::Initializing,
                                 "firmware_new_boot_status_pending",
                             );
+                        } else {
+                            health(
+                                control,
+                                Phase::Paused,
+                                "serial_ingestion_paused_device_continues",
+                            );
                         }
                     }
                     stats.uptime = Some(*uptime);
@@ -283,23 +301,26 @@ async fn consume<R: AsyncRead + Unpin>(
                     if let Some(ble) = ble {
                         stats.ble = Some(ble.clone());
                     }
-                    if current.enabled {
-                        if !scanning {
-                            if stats.ble.is_none() {
-                                // Legacy status described global scanning; retain
-                                // its both-radio pause semantics when BLE is unknown.
-                                health(control, Phase::Paused, "firmware_scanning_disabled");
-                            } else {
-                                control.set_health(
-                                    Scanner::Wifi,
-                                    Phase::Paused,
-                                    "firmware_scanning_disabled",
-                                );
-                            }
+                    if current.enabled && !scanning {
+                        if stats.ble.is_none() {
+                            // Legacy status described global scanning; retain
+                            // its both-radio pause semantics when BLE is unknown.
+                            health(control, Phase::Paused, "firmware_scanning_disabled");
+                        } else {
+                            control.set_health(
+                                Scanner::Wifi,
+                                Phase::Paused,
+                                "firmware_scanning_disabled",
+                            );
                         }
-                        if let Some(ble) = &stats.ble {
-                            project_ble(control, ble, stats.scanning.unwrap_or(true));
-                        }
+                    }
+                    if let Some(ble) = &stats.ble {
+                        project_ble(
+                            control,
+                            ble,
+                            stats.scanning.unwrap_or(true),
+                            current.enabled,
+                        );
                     }
                     control.set_receiver(Receiver {
                         firmware: None,
@@ -685,6 +706,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn paused_status_preserves_failure_until_explicit_recovery_or_new_boot() {
+        crate::test_support::manual_time(async {
+            let (mut writer, mut input) = tokio::io::duplex(8192);
+            let (tx, mut rx) = mpsc::channel(32);
+            let control = ScanControl::new(false);
+            let mut stats = Stats::default();
+            {
+                let mut reader =
+                    Box::pin(consume(&mut input, "fixture", &tx, &control, &mut stats));
+                let failed = || Some(json!({"state":"failed","reason":"ingress_memory"}));
+                for (status, phase, reason) in [
+                    (
+                        firmware_status(20, failed()),
+                        Phase::Unavailable,
+                        "firmware_ble_ingress_memory",
+                    ),
+                    (
+                        firmware_status(21, None),
+                        Phase::Unavailable,
+                        "firmware_ble_ingress_memory",
+                    ),
+                    (
+                        firmware_status(22, Some(json!({"state":"running"}))),
+                        Phase::Paused,
+                        "serial_ingestion_paused_device_continues",
+                    ),
+                    (
+                        firmware_status(23, failed()),
+                        Phase::Unavailable,
+                        "firmware_ble_ingress_memory",
+                    ),
+                    (
+                        firmware_status(1, None),
+                        Phase::Paused,
+                        "serial_ingestion_paused_device_continues",
+                    ),
+                ] {
+                    writer
+                        .write_all(format!("{status}\n").as_bytes())
+                        .await
+                        .unwrap();
+                    assert!(
+                        std::future::poll_fn(|cx| std::task::Poll::Ready(
+                            reader.as_mut().poll(cx).is_pending()
+                        ))
+                        .await
+                    );
+                    assert_eq!(control.health().wifi.state, Phase::Paused);
+                    assert_eq!(control.health().ble.state, phase);
+                    assert_eq!(control.health().ble.reason, reason);
+                    assert_eq!(
+                        control.health_message()["receiver"]["availability"],
+                        "paused"
+                    );
+                    while rx.try_recv().is_ok() {}
+                }
+                control.store(true, std::sync::atomic::Ordering::Relaxed);
+                assert!(
+                    std::future::poll_fn(|cx| std::task::Poll::Ready(
+                        reader.as_mut().poll(cx).is_pending()
+                    ))
+                    .await
+                );
+                assert_eq!(control.health().ble.state, Phase::Initializing);
+                control.shutdown();
+                reader.await.unwrap();
+            }
+            assert_eq!(stats.boot, 1);
+            assert!(stats.ble.is_none());
+            assert_eq!(stats.records, 5);
+            assert_eq!(stats.malformed, 0);
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn pause_keeps_transport_open_and_discards_without_replaying() {
         crate::test_support::manual_time(async {
             async fn pending<F: std::future::Future>(mut future: std::pin::Pin<&mut F>) {
@@ -717,6 +814,9 @@ mod tests {
                 assert_eq!(control.health().ble.state, Phase::Unavailable);
                 control.store(false, std::sync::atomic::Ordering::Relaxed);
                 pending(reader.as_mut()).await;
+                assert_eq!(control.health().wifi.state, Phase::Paused);
+                assert_eq!(control.health().ble.state, Phase::Unavailable);
+                assert_eq!(control.health().ble.reason, "firmware_ble_ingress_memory");
                 assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
                     |event| matches!(event, ScanEvent::FirmwareStatus(v) if v["state"]=="paused")
                 ));
