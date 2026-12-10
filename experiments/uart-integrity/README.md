@@ -29,7 +29,7 @@ The frozen feature-enabled ELF (`f5a003f8d1b3b555b5e693d0620728d23f1f7546493890b
 
 A reviewed two-minute read (120.104 seconds, 2,196,216 received bytes) verified **347 complete blocks** after the initial sequence-zero checkpoint, with no detected block errors. It observed 21,677 BLE and 491 Wi-Fi records and three status samples reporting 1532 free internal bytes. The 4,233-byte startup prefix and 4,757-byte final tail remain unverified. The whole-stream verifier therefore correctly reports `passed=false`; only the complete anchored blocks met the bounded check.
 
-This establishes neither a lossless whole stream nor a corruption fix. It cannot distinguish UART, USB bridge and host transport faults, and does not establish RF loss or endurance. The longer 20-minute observation and manual controls acceptance remain pending. The first launch attempt did not establish a usable capture/boot identity; its failed evidence was preserved separately rather than counted as a successful trial.
+This establishes neither a lossless whole stream nor a corruption fix. It cannot distinguish UART, USB bridge and host transport faults, and does not establish RF loss or endurance. The later 20-minute observation is recorded below; manual controls acceptance remains pending. The first launch attempt did not establish a usable capture/boot identity; its failed evidence was preserved separately rather than counted as a successful trial.
 
 Run the deterministic checks locally:
 
@@ -37,6 +37,50 @@ Run the deterministic checks locally:
 cargo test --locked --lib --no-default-features --features uart-integrity-diagnostic
 python3 -B -m unittest discover -s experiments/uart-integrity -p test_verify.py
 ```
+
+## 2026-12-10 reset comparison and bounded continuity observation
+
+Before the explicit reset comparison, passive attachment produced NUL bytes and
+then silence without a usable checkpoint. The cause of that condition remains
+unknown. One requested reset restored a readable stream. The subsequent
+60.022-second comparison observed one startup and 171 complete verified blocks;
+its 4,209-byte prefix and 5,047-byte tail remained unverified. It contained only
+one periodic status sample, so the general monitor correctly did not grant its
+two-sample pass. This was a bounded reset comparison, not acceptance of the
+pre-reset state or proof that the apparent freeze was fixed.
+
+A later observation requested no reset and completed 1,200.083 seconds, receiving
+23,499,992 bytes. Its terminal receipt reports **3,693 complete anchored blocks**,
+231,053 BLE records, 4,878 Wi-Fi records and 40 status samples. Sampled free
+internal heap remained 1,532 bytes; this is not a transient-minimum measurement.
+The acquired checkpoint continued the preceding reported epoch and advanced its
+sequence, and reported uptime advanced. The gap between the separate captures
+was not observed. The 4,088-byte attachment prefix and 6,104-byte final tail remain
+unverified, and the strict verifier retains `missing_initial_checkpoint` and
+`passed=false`. The top-level receipt also retains `passed=false`.
+
+Independent replay of the retained suffix confirmed the 3,693 complete blocks
+without detected CRC corruption; the expected missing initial checkpoint remains.
+The strict monitor from revision `76c5ece` accepted the same 231,053 BLE and 4,878
+Wi-Fi records with zero targeted BLE-field, UTF-8 or protocol-JSON errors among
+complete LF-framed records. Its record check excludes the incomplete final
+48-byte line; CRC coverage still excludes the entire 6,104-byte tail. All six
+periodic diagnostic/status series had 40 samples, with a largest observed gap of
+30.207 seconds. This offline replay supplements the earlier live monitor without
+changing its original receipt.
+
+Sampled output-loss, serial-write, timeout and completed-overrun counters were
+zero. Separately, intentional HCI advertising admission rejections increased
+from 21 to 347 reports (+326), with rejected bytes increasing from 657 to 10,706
+(+10,049). These rejections preserve reserved queue capacity and are distinct
+from UART/output corruption. The increases span the first through last periodic
+samples, exclude unsampled edges and do not measure total RF loss.
+
+Binary identity is unknown beyond firmware-reported identity, and manual button
+behavior was not verified. Neither this reset recovery nor the 20-minute
+observation establishes a lossless whole stream, a corruption or freeze fix,
+RF-loss performance, long-term endurance, or full device acceptance. Raw captures
+and local receipts remain private and are not included here.
 
 ## Bounded M5 observer
 
