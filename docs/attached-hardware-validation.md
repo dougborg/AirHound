@@ -1,11 +1,60 @@
-# Attached hardware validation — 2026-11-26
+# Attached hardware validation — 2026-12-10
 
 This is bounded acceptance evidence for the local macOS setup, not a release-wide
 hardware certification. Supported sources still need permissions and correct
 firmware. USB product names alone establish neither firmware nor working reception.
 The remaining integration work is tracked in [#269](https://github.com/dougborg/AirHound/issues/269).
 
-## Current preview delivery checkpoint — 2026-11-26
+## Current hardware checkpoint — 2026-12-10
+
+Installed GUI `0ba7294` and backend `d75c639` are unchanged. The security and
+storage writer-lock changes in [#391](https://github.com/dougborg/AirHound/pull/391)
+are merged in source but are not installed in the backend. Only the reviewed
+ALFA diagnostics helper bundle (`f1c0ee7e…`) was installed; its staged driver
+`37fe2f0` subtree matches the merged source. Existing profiles and non-ALFA helper
+files were preserved. The separate diagnostics profile passed configuration
+validation, which does not establish receiver readiness.
+
+The bounded receiver evidence is recorded in the updated
+[M5 checkpoint](https://github.com/dougborg/AirHound/issues/175#issuecomment-7353663542)
+and [rig checkpoint](https://github.com/dougborg/AirHound/issues/359#issuecomment-7355736378):
+
+- **ALFA:** one 60-second warm trial retained 3,851 beacons, with 105 malformed
+  transfers out of 9,590 and zero reported MCU timeouts, reconnects or output drops.
+  Cleanup was verified and the child exited successfully. The existing MCU image
+  was reused without verifying its identity. This establishes bounded warm
+  reception, not cold initialization, recovery or endurance.
+- **M5:** passive attachments first produced leading NUL bytes and then silence;
+  one explicit reset restored output. A subsequent 20-minute observation without
+  another reset retained 231,053 BLE and 4,878 WiFi records and verified 3,693
+  matching complete CRC blocks, with 40 periodic sample sets and sampled internal
+  free heap of 1,532 bytes. Record counts include complete records in the
+  CRC-unverified tail. Independent strict replay found no UTF-8/JSON or targeted
+  BLE-field errors in the complete framed suffix; this is not comprehensive
+  schema validation. Sampled UART/output error counters stayed zero, but HCI
+  admission rejections increased by 326 reports/packets. Attachment boundaries
+  and the inter-capture gap remain unverified, so whole-stream and global
+  zero-loss acceptance remain false. Exact binary identity, manual buttons,
+  broader endurance and the earlier silence/freeze cause remain unresolved.
+- **CatSniffer:** it is currently not enumerated, and the newly saved diagnostics
+  profile has no current device binding. Historical reception and successful
+  configuration validation do not establish current readiness.
+
+Post-check evidence found the tested readers/helpers exited, the M5 port and
+cooperative lease released, and no active capture or pending storage recovery. The locked Mac still blocks actual-window acceptance of the
+large-recording GUI; the existing approximately 24.9-million-record dataset was
+left untouched. [#374](https://github.com/dougborg/AirHound/pull/374) and
+[#378](https://github.com/dougborg/AirHound/pull/378) remain pending CI, and
+[#381](https://github.com/dougborg/AirHound/pull/381) is an experimental draft;
+none is merged at this checkpoint.
+
+Full-rig GUI operation, lifecycle/repeat recording, recovery and manual M5 checks
+remain gates before WiGLE acceptance. Raw captures and private identifiers stay
+in the retained local evidence. The sections below are historical observations
+on their stated builds and dates; their present-tense wording does not supersede
+this checkpoint.
+
+## Historical preview delivery checkpoint — 2026-11-26
 
 GUI and nested backend from `17a279162517bde46e431f0b2910ceddefa79e2c` are now
 installed at the stable application path. Their modified-source metadata records
@@ -28,7 +77,7 @@ permissions, app-launched startup, individual and combined reception, live/saved
 observations, Pause/Resume, repeat recording and recovery remain to be validated
 on this installation. See [the app checklist](../apps/macos/ACCEPTANCE.md).
 
-## Latest receiver evidence — 2026-11-24
+## Historical receiver evidence — 2026-11-24
 
 The latest backend-only checks used installed backend `b2e2a42`; the preview also
 contains the saved-recording paging correction from `c3cbcd6`. These checks did
