@@ -4748,25 +4748,25 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
     },
-    "51e7a98067c5222eddfacd5e2afdb345abaa8d03985bf9f8d05acb728656892f": {
+    "6939a5d9a6517c86679b67c867a4f69b3e19d233e86e7bc81c560a3d9f7f8299": {
       "path": "experiments/uart-integrity/test_observe.py",
       "scope": "fixture-file",
       "rule": "clock-reference",
-      "context_sha256": "4af4f1d132e39a937622911a861831ba5228f6a2aaee7d6907187cdf1408cd51",
+      "context_sha256": "b890740dc4da001e0c11d8f8c820d3fca7828537b52f4c967f0d7b054f4150d4",
       "category": "virtual-time",
       "reason": "The injected Clock methods return or increment a scalar controlled by synthetic serial events; sleep advances virtual time without waiting.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness. Root independently reviewed the strict-monitor fixture update: valid synthetic BLE fields and three CRC-valid malformed-record rejection cases only; injected Clock and replacement remain unchanged. Approved this exact replacement context."
     },
-    "75f2d683b201e8c7725b47919ae30e08fd43d50e74b2d1df877c772a0f2c910b": {
+    "256f0acbacbb0dd12bb586fe42bb4e05d67b0b26e1971049719e4094241a24ef": {
       "path": "experiments/uart-integrity/test_observe.py",
       "scope": "fixture-file",
       "rule": "delay-or-deadline",
-      "context_sha256": "4af4f1d132e39a937622911a861831ba5228f6a2aaee7d6907187cdf1408cd51",
+      "context_sha256": "b890740dc4da001e0c11d8f8c820d3fca7828537b52f4c967f0d7b054f4150d4",
       "category": "virtual-time",
       "reason": "The injected Clock methods return or increment a scalar controlled by synthetic serial events; sleep advances virtual time without waiting.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness."
+      "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness. Root independently reviewed the strict-monitor fixture update: valid synthetic BLE fields and three CRC-valid malformed-record rejection cases only; injected Clock and replacement remain unchanged. Approved this exact replacement context."
     }
   },
   "migration_baseline": {
