@@ -152,7 +152,7 @@ jobs:
       - name: Test optional UART integrity diagnostics
         run: |
           cargo test --locked --lib --no-default-features --features uart-integrity-diagnostic
-          python3 -B -m unittest discover -s experiments/uart-integrity -p test_verify.py
+          python3 -B -m unittest discover -s experiments/uart-integrity -p 'test_*.py'
         env:
           RUSTUP_TOOLCHAIN: nightly
       - name: Verify and test bounded HCI queue
