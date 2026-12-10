@@ -55,16 +55,23 @@ class Tests(unittest.TestCase):
                     if fault=='continuity_gap' and self.n>1: return b''
                     if fault=='continuity_boot': return b'partial\nINFO - AirHound v0.2.0 starting on m5stickc_plus2\n'
                     uptime=20 if fault=='continuity_regress' else 100+self.n*10
-                    payload=json.dumps({'type':'status','board':'m5stickc_plus2','version':'0.2.0','uptime':uptime,'heap_free':1532,'scanning':True}).encode()+b'\n'+b'{"type":"wifi"}\n{"type":"ble"}\nINFO - Output pool: closed=false timeout=0\nINFO - UART service: completed_overruns=0\nINFO - Serial output stats: log_drops=0 format_errors=0 write_errors=0\nINFO - Memory stats: internal_free=1532 external_free=2000000\nINFO - WiFi stats: rx=1 parsed=1 queue_drops=0 hop_errors=0 matches=0\n'
+                    payload=json.dumps({'type':'status','board':'m5stickc_plus2','version':'0.2.0','uptime':uptime,'heap_free':1532,'scanning':True}).encode()+b'\n'+b'{"type":"wifi"}\n{"type":"ble","ts":1,"mac":"02:00:00:00:00:01","mfr":0,"rssi":-50,"name":"synthetic"}\nINFO - Output pool: closed=false timeout=0\nINFO - UART service: completed_overruns=0\nINFO - Serial output stats: log_drops=0 format_errors=0 write_errors=0\nINFO - Memory stats: internal_free=1532 external_free=2000000\nINFO - WiFi stats: rx=1 parsed=1 queue_drops=0 hop_errors=0 matches=0\n'
                     return (marker(20) if self.n==1 else b'')+payload+marker(20+self.n,payload)
                 if fault in ('reset_ok','reset_badseq','reset_badversion','reset_priorfatal'):
                     version='0.1.1' if fault=='reset_badversion' else '0.2.0'
                     fatal='true' if fault=='reset_priorfatal' else 'false'
                     prefix=(b'\0'*15333+b'ROM unknown\n'+('INFO - Firmware evidence: revision=abc dirty=true reset_pro=Some(ExtPin) reset_app=None prior_fatal_hook='+fatal+'\n').encode()+('INFO - AirHound v'+version+' starting on m5stickc_plus2\n').encode()+b'INFO - PSRAM ready: bytes=2097152 tested=true observation_capacity=4096\n') if self.n==1 else b''
                     status=json.dumps({'type':'status','board':'m5stickc_plus2','version':version,'uptime':self.n*10,'heap_free':1532,'scanning':True}).encode()+b'\n'
-                    payload=status+b'{"type":"wifi"}\n{"type":"ble"}\nINFO - Output pool: closed=false timeout=0\nINFO - UART service: completed_overruns=0\nINFO - Serial output stats: log_drops=0 format_errors=0 write_errors=0\nINFO - Memory stats: internal_free=1532 external_free=2000000\nINFO - WiFi stats: rx=1 parsed=1 queue_drops=0 hop_errors=0 matches=0\n'
+                    payload=status+b'{"type":"wifi"}\n{"type":"ble","ts":1,"mac":"02:00:00:00:00:01","mfr":0,"rssi":-50,"name":"synthetic"}\nINFO - Output pool: closed=false timeout=0\nINFO - UART service: completed_overruns=0\nINFO - Serial output stats: log_drops=0 format_errors=0 write_errors=0\nINFO - Memory stats: internal_free=1532 external_free=2000000\nINFO - WiFi stats: rx=1 parsed=1 queue_drops=0 hop_errors=0 matches=0\n'
                     seq=5 if fault=='reset_badseq' else 0
                     return prefix+(marker(seq) if self.n==1 else b'')+payload+marker(self.n,payload)
+                if fault in ('malformed_json', 'invalid_ble_fields', 'invalid_ble_utf8'):
+                    payload = {
+                        'malformed_json': b'{"type":"ble",broken}\n',
+                        'invalid_ble_fields': b'{"type":"ble"}\n',
+                        'invalid_ble_utf8': b'{"type":"ble","ts":1,"mac":"02:00:00:00:00:01","mfr":0,"rssi":-50,"name":"\xff"}\n',
+                    }[fault]
+                    return marker(1)+payload+marker(2,payload)
                 if fault=='empty': return b''
                 if fault=='boot': return b'partialprefix\nINFO - AirHound v0.1.1 starting on m5stickc_plus2\n'
                 if fault=='panic': return b'ERROR - synthetic panic\n'
@@ -191,6 +198,17 @@ class Tests(unittest.TestCase):
         self.assertIn('missing_initial_checkpoint',r['integrity']['errors'])
         self.assertEqual(e,['lease','rts_false','open','close','release'])
         self.assertFalse(r['media_seen']['wifi'])
+    def test_valid_crc_does_not_accept_malformed_records(self):
+        for fault, failure in (('malformed_json', 'malformed JSON record'),
+                               ('invalid_ble_fields', 'invalid BLE observation fields'),
+                               ('invalid_ble_utf8', 'invalid UTF-8 BLE record')):
+            with self.subTest(fault=fault):
+                code, result, events = self.run_observer(fault)
+                self.assertEqual(code, 1)
+                self.assertTrue(result['anchored_blocks_passed'])
+                self.assertFalse(result['bounded_observation_completed'])
+                self.assertIn(failure, result['monitor']['failures'])
+                self.assertEqual(events[-2:], ['close', 'release'])
     def test_passive_never_pulses(self):
         _,_,events=self.run_observer()
         self.assertNotIn('rts_true',events); self.assertNotIn('dtr_true',events)
