@@ -12,8 +12,11 @@ storage writer-lock changes in [#391](https://github.com/dougborg/AirHound/pull/
 are merged in source but are not installed in the backend. Only the reviewed
 ALFA diagnostics helper bundle (`f1c0ee7e…`) was installed; its staged driver
 `37fe2f0` subtree matches the merged source. Existing profiles and non-ALFA helper
-files were preserved. The separate diagnostics profile passed configuration
-validation, which does not establish receiver readiness.
+files were preserved. Retaining the helper’s optional `retune_stage`,
+`register_poll` and `drain_failure` diagnostics in recordings requires a backend
+update; installed backend `d75c639` lacks those fields from #379. The separate
+diagnostics profile passed configuration validation, which does not establish
+receiver readiness.
 
 The bounded receiver evidence is recorded in the updated
 [M5 checkpoint](https://github.com/dougborg/AirHound/issues/175#issuecomment-7353663542)
