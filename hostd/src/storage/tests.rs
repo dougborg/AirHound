@@ -101,6 +101,45 @@ fn writer_ownership_and_recovery_are_separate_from_observers() {
     assert_eq!(runs[0].record_count, 1);
 }
 #[test]
+fn store_drop_releases_writer_lock_while_duplicate_descriptor_survives() {
+    let f = Fixture::new();
+    let (store, _) = setup(&f);
+    let duplicate = store._owner.0.try_clone().unwrap();
+    assert!(matches!(Store::open(&f.database()), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
+    drop(store);
+    let reopened = Store::open(&f.database()).unwrap();
+    drop(duplicate);
+    assert!(matches!(Store::open(&f.database()), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
+    drop(reopened);
+    Store::open(&f.database()).unwrap();
+}
+
+#[test]
+fn writer_lock_releases_on_constructor_error_with_duplicate_alive() {
+    let f = Fixture::new();
+    drop(Store::open(&f.database()).unwrap());
+    let mut duplicate = None;
+    let construct = |duplicate: &mut Option<File>| -> io::Result<()> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(f.0.join("recording.sqlite.airhound-lock"))?;
+        let owner = WriterLock::acquire(file)?;
+        *duplicate = Some(owner.0.try_clone()?);
+        // Exercise the same guard unwind as validation/SQLite errors after acquire.
+        Err(invalid("synthetic construction failure"))
+    };
+    assert_eq!(
+        construct(&mut duplicate).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    let reopened = Store::open(&f.database()).unwrap();
+    drop(duplicate);
+    assert!(matches!(Store::open(&f.database()), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
+    drop(reopened);
+}
+
+#[test]
 fn batches_rollback_all_rows_and_counts_on_validation_or_foreign_key_failure() {
     let f = Fixture::new();
     let (mut store, run) = setup(&f);
