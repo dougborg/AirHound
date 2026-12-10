@@ -59,6 +59,9 @@ impl Latch {
     }
     pub fn fail(&self, failure: Failure) {
         use core::sync::atomic::Ordering;
+        // Keep compatibility with the pinned Rust 1.90 ESP toolchain, which
+        // predates the try_update replacement used by newer host toolchains.
+        #[allow(deprecated)]
         let _ = self
             .0
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
