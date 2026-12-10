@@ -46,10 +46,11 @@ and [rig checkpoint](https://github.com/dougborg/AirHound/issues/359#issuecommen
 Post-check evidence found the tested readers/helpers exited, the M5 port and
 cooperative lease released, and no active capture or pending storage recovery. The locked Mac still blocks actual-window acceptance of the
 large-recording GUI; the existing approximately 24.9-million-record dataset was
-left untouched. [#374](https://github.com/dougborg/AirHound/pull/374) and
-[#378](https://github.com/dougborg/AirHound/pull/378) remain pending CI, and
-[#381](https://github.com/dougborg/AirHound/pull/381) is an experimental draft;
-none is merged at this checkpoint.
+left untouched. [#378](https://github.com/dougborg/AirHound/pull/378) is merged
+as `f9c0426`; this source merge does not update the installed GUI or backend.
+[#374](https://github.com/dougborg/AirHound/pull/374) is merged as `2bb7335`.
+[#381](https://github.com/dougborg/AirHound/pull/381) remains an experimental draft
+based on that merged source; its instrumentation and observer are not merged.
 
 Full-rig GUI operation, lifecycle/repeat recording, recovery and manual M5 checks
 remain gates before WiGLE acceptance. Raw captures and private identifiers stay
