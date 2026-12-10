@@ -8,7 +8,7 @@ description = "Shared AirHound local control client and bounded framing"
 [dependencies]
 airhound-api = { path = "../airhound-api" }
 serde = "1"
-serde_json = "1"
+serde_json = "1.0.157"
 tokio = { version = "1", features = ["net", "io-util", "time"] }
 libc = "0.2"
 
