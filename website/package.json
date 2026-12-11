@@ -21,10 +21,10 @@
   "dependencies": {
     "@astrojs/check": "^0.9.12",
     "@astrojs/markdown-satteri": "0.4.10",
-    "@astrojs/starlight": "^0.43.1",
-    "@fontsource-variable/manrope": "^5.3.0",
-    "@fontsource-variable/newsreader": "^5.3.0",
-    "astro": "^7.4.13",
+    "@astrojs/starlight": "^0.43.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "astro": "^7.4.14",
     "github-slugger": "2.0.0",
     "remark-parse": "^11.0.0",
     "remark-stringify": "^11.0.0",
@@ -33,11 +33,11 @@
     "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
-    "@playwright/test": "^1.65.1",
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "cheerio": "^1.2.0",
-    "lighthouse": "^13.6.0",
-    "prettier": "^3.10.1",
+    "lighthouse": "^13.7.0",
+    "prettier": "^3.10.2",
     "prettier-plugin-astro": "^1.1.2"
   }
 }
