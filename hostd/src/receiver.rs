@@ -201,21 +201,56 @@ pub fn update_state(control: &crate::control::ScanControl, state: CentralState) 
     }
 }
 
+/// Fixed startup labels describe the last entered operation, not its failure cause.
+#[derive(Clone, Copy, Debug)]
+pub enum StartupStage {
+    Manager,
+    Adapters,
+    Information,
+    State,
+    Address,
+    Capabilities,
+    Selection,
+}
+impl StartupStage {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Manager => "manager_creation",
+            Self::Adapters => "adapter_enumeration",
+            Self::Information => "adapter_information",
+            Self::State => "adapter_state_query",
+            Self::Address => "adapter_address_query",
+            Self::Capabilities => "capability_query",
+            Self::Selection => "adapter_selection",
+        }
+    }
+}
+
 pub async fn discover() -> Result<Vec<(Adapter, Receiver)>, btleplug::Error> {
+    discover_with_progress(&|_| {}).await
+}
+
+async fn discover_with_progress(
+    progress: &impl Fn(StartupStage),
+) -> Result<Vec<(Adapter, Receiver)>, btleplug::Error> {
+    progress(StartupStage::Manager);
     let manager = Manager::new().await?;
     let mut receivers = Vec::new();
+    progress(StartupStage::Adapters);
     for adapter in manager.adapters().await? {
-        let mut receiver = descriptor(
-            adapter.adapter_info().await?,
-            adapter.adapter_state().await.ok(),
-            backend(),
-        )?;
+        progress(StartupStage::Information);
+        let info = adapter.adapter_info().await?;
+        progress(StartupStage::State);
+        let state = adapter.adapter_state().await.ok();
+        let mut receiver = descriptor(info, state, backend())?;
+        progress(StartupStage::Address);
         receiver.controller_address = adapter
             .adapter_address()
             .await
             .ok()
             .flatten()
             .map(|address| address.to_string());
+        progress(StartupStage::Capabilities);
         probe(&mut receiver).await;
         receivers.push((adapter, receiver));
     }
@@ -223,8 +258,16 @@ pub async fn discover() -> Result<Vec<(Adapter, Receiver)>, btleplug::Error> {
 }
 
 pub async fn selected(requested: Option<&str>) -> Result<(Adapter, Receiver), btleplug::Error> {
+    selected_with_progress(requested, &|_| {}).await
+}
+
+pub async fn selected_with_progress(
+    requested: Option<&str>,
+    progress: &(impl Fn(StartupStage) + Sync),
+) -> Result<(Adapter, Receiver), btleplug::Error> {
     validate_selection(requested, cfg!(target_os = "macos"))?;
-    let mut receivers = discover().await?;
+    let mut receivers = discover_with_progress(progress).await?;
+    progress(StartupStage::Selection);
     let descriptions: Vec<_> = receivers.iter().map(|(_, r)| r.clone()).collect();
     let index = select_index(&descriptions, requested)?;
     let (adapter, mut receiver) = receivers.remove(index);

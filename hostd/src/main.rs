@@ -621,7 +621,7 @@ async fn main() -> io::Result<()> {
                 }
                 let selected = match selected_ble {
                     Some(selected) => Some(selected),
-                    None => ble::initialize(receiver::selected(None), &control, &tx).await?,
+                    None => ble::initialize_selected(None, &control, &tx).await?,
                 };
                 let Some((adapter, receiver)) = selected else {
                     return Ok(());
