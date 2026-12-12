@@ -1335,6 +1335,11 @@ async fn status_task() {
 
         #[cfg(feature = "m5stickc")]
         {
+            #[cfg(feature = "m5-retained-progress")]
+            {
+                progress_diagnostic::report();
+                embassy_futures::yield_now().await;
+            }
             psram_output::report();
             embassy_futures::yield_now().await;
             psram_output::report_timing();
