@@ -1,8 +1,22 @@
 # Dependency audit
 
-Run `cargo audit` for every independent lockfile: the repository root,
-`firmware-std`, `hostd`, `fuzz`, `companions/flipper`, and `drivers/mt7610u`.
-The CI audit job covers the first five; the driver workflow covers its own lock.
+Run `cargo audit` for all eight independent lockfiles. The CI audit job covers
+the repository root, `firmware-std`, `hostd`, `fuzz`, `companions/flipper`,
+`clients/mcp` and `clients/tui`. The driver workflow covers `drivers/mt7610u`.
+The shared API and client crates use the `hostd` lockfile.
+
+## Weekly version updates
+
+[Dependabot](../.github/dependabot.yml) batches routine Rust updates across the
+eight directories. Embassy updates stay together for firmware testing. Other
+major Rust updates group by dependency name across compatible directories.
+GitHub Actions and website minor and patch upgrades have separate groups.
+Security updates use their own schedule and can arrive separately.
+
+Review the lockfile changes and CI results for each affected project. A minor
+version change can still break a pre-1.0 Rust API. If a dependency blocks a
+batch, isolate that change and retain its compatibility checks. Keep Flipper SDK
+changes subject to hardware acceptance.
 
 ## heapless review (2026-11-21)
 
