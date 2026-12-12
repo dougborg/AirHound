@@ -1,0 +1,97 @@
+# M5 retained progress diagnostic (experimental, default off)
+
+This is an evidence experiment, not a freeze fix or RF-safety claim. Build with
+`--no-default-features --features m5stickc,m5-retained-progress`. The separate
+`m5-retained-progress-selftest` feature includes the diagnostic and enables an
+explicit physical intentional-stall gesture. Neither feature belongs in board
+defaults. No hardware has been validated by the source/model tests.
+
+## Mechanism and limits
+
+After filter/output/display startup, a separate Embassy task owns TIMG1's MWDT.
+It feeds every 1 second; hardware stage 0 expires after 10 seconds without a
+feed and resets the digital main system without requiring an interrupt handler
+or further executor polls. Startup before this task runs is not covered.
+Unknown build revision or dirty metadata disables watchdog acquisition/arming.
+The pinned HAL disables all watchdogs during init. Source inspection finds only
+TIMG0.timer0 assigned to esp-rtos, with no TIMG1 use in application, esp-radio or
+esp-rtos Rust source; opaque vendor behavior still requires hardware validation.
+
+The exact ESP32 [TRM](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+§11.3.2 describes MWDT action 3 as main-system reset **excluding RTC**, despite
+the HAL enum's broader `ResetSystem` documentation. Do not substitute CPU-only
+reset: MWDT1's CPU action resets APP_CPU only. The pinned HAL's `enable()` sets
+stage 0 to action 3 and other stages off. The 97de1f2 HAL source references are
+`src/lib.rs:774`, `src/timer/timg.rs:630`, and `src/timer/timg.rs:714`.
+
+RTC persistent storage is 17 aligned u32 words (68 bytes), plus the existing
+16-byte fatal marker. It contains a committed/versioned header, full git revision,
+dirty/selftest flags, static-header checksum, five task counters/phases and a
+selftest marker. Header checksum guards accidental metadata corruption, not
+authentication or mutable slot integrity. A slot's low byte is phase: 0 unvisited,
+1 waiting, 2 entered, 3 completed; upper 24 bits count updates with wrap. Filter
+brackets processing (including scanning-disabled returns). Display brackets its snapshot/draw;
+UART brackets line drain, not every FIFO chunk. Entered phases span cooperative
+awaits where present; none prove a blocked FIFO or another specific cause. Button and feeder bracket work.
+There is no global coherent snapshot, timestamp, age or unique boot identity.
+
+Boot consumes the previous commit before logging, reports validated prior
+metadata, then initializes the next header with commit last and ordered stores.
+The boot snapshot is another 68 bytes of transient stack; compiler stack and
+link-map growth must be reviewed, not inferred from RTC size alone. Each slot
+has exactly one writer using aligned atomic load/store, no lock/RMW/PSRAM/logging.
+
+Pinned HAL `soc/mod.rs:94` and `:145` explicitly zero persistent RTC data when
+reset cause is unknown or `ChipPowerOn`. The observed RTS reset reports
+`ChipPowerOn`: it destroys this evidence before application boot. A false fatal
+marker after that path says nothing about the previous freeze. Evidence retrieval
+therefore requires the hardware watchdog retention trial below.
+
+## Required isolated hardware acceptance (not yet performed)
+
+Use a clean committed selftest artifact; record full source revision, feature
+set, compiler, ELF/image SHA256 and exact board/USB power topology. Capture boot
+at 460800 baud without automatic serial reset. Do not initiate this test without
+hardware authorization.
+
+1. Confirm normal buttons/display/UART and the selftest warning. The watchdog
+   must be armed. Every boot starts gesture state unarmed, regardless of RTC
+   contents/reset cause.
+2. Release both buttons for at least 100ms, press A+B together, hold both at
+   least 1 second, then release both for at least 100ms. Partial initial chords
+   abort; sequential release after a complete held chord is allowed. Release
+   bounce aborts and requires a fresh gesture. No held-at-boot input can trigger.
+3. The code writes the known `SELFTEST` marker then spins without yielding.
+   Expect hardware recovery within the configured timeout from the last feed.
+4. Require a complete boot log with MWDT1 global/core reset (ESP32 cause 0x08),
+   `Progress evidence: valid=true selftest=true`, same full clean revision and
+   selftest mode, plausible slots, and no further reset without another fresh
+   gesture. Erased/torn evidence, wrong cause, unknown identity, or a power cycle
+   fails the retrieval gate even if output recovers.
+5. Specifically observe GPIO4 power hold: digital reset may drop it. Prove the
+   same USB/power arrangement sustains the board and RTC through reset. Do not
+   change pin order or assert retention solely from the chip manual.
+6. Only after passing, use a clean non-selftest diagnostic artifact for a real
+   capture. Confirm the normal build cannot intentionally stall by gesture.
+
+Fatal marker true positively identifies hook entry; marker false only excludes
+that entry within a successfully retained/validated compatible boot record's
+limits. A watchdog reset means feeding missed its deadline. It does not prove
+all tasks stopped, distinguish IRQ masking from executor starvation, establish
+the root cause, or detect a stopped button/display task while the feeder still
+runs. An independent ISR heartbeat would be a separate scoped experiment.
+
+## Deterministic validation and build gates
+
+`retained_progress` tests use injected button states/timestamps, no real sleeps:
+publication cuts/consume-once, malformed/corrupt static metadata, full revision
+parsing, disabled readiness for unknown metadata, counter wrap, held-at-boot,
+partial chord, bounce, sequential release and once-only gesture. They do not
+prove hardware expiry, physical retention or RF behavior.
+
+Build default M5, diagnostic, and selftest from the same clean source. Compare
+ELF section sizes/symbols/link maps with default off; disabled builds must contain
+no diagnostic record/feeder/gesture symbols. Retain all three ELFs separately.
+Measure additional internal RAM/task storage and inspect boot stack allocation
+before scheduling hardware. Do not accept a compilation alone as this budget
+check. Existing tight historical DRAM margin makes this a release gate.
