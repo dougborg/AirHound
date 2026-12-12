@@ -73,7 +73,7 @@ does not replay the capture or prove that a receiver works.
 ## Bounds and failures
 
 The official [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
-handles MCP framing and lifecycle; this package pins released `rmcp` 3.11.0.
+handles MCP framing and lifecycle; this package pins released `rmcp` 3.13.0.
 Incoming MCP lines are limited to 128 KiB and session JSON to the shared API's
 64 KiB limit. The shared client rejects backend frames larger than 1 MiB before
 allocation. Results include structured JSON plus the SDK's equivalent text form;
