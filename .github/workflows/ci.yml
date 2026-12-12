@@ -267,6 +267,18 @@ jobs:
           path: target/${{ matrix.target }}/release/airhound
           retention-days: 7
 
+      # Run after uploading the normal ELF: selftest must never replace the
+      # ordinary M5 release artifact consumed by downstream jobs.
+      - name: Compile and check opt-in M5 retained diagnostics
+        if: matrix.name == 'm5stickc'
+        run: |
+          export PATH="/home/esp/.cargo/bin:$PATH"
+          . /home/esp/export-esp.sh
+          for diagnostic in m5-retained-progress m5-retained-progress-selftest; do
+            cargo build --locked --no-default-features --features "m5stickc,$diagnostic" --release --target xtensa-esp32-none-elf -Z build-std=core,alloc
+            python3 scripts/check-firmware-memory.py target/xtensa-esp32-none-elf/release/airhound
+          done
+
   build-std:
     runs-on: ubuntu-latest
     container:
