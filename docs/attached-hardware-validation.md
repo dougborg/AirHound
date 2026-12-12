@@ -1,11 +1,67 @@
-# Attached hardware validation — 2026-12-10
+# Attached hardware validation — 2026-12-12
 
 This is bounded acceptance evidence for the local macOS setup, not a release-wide
 hardware certification. Supported sources still need permissions and correct
 firmware. USB product names alone establish neither firmware nor working reception.
 The remaining integration work is tracked in [#269](https://github.com/dougborg/AirHound/issues/269).
 
-## Current hardware checkpoint — 2026-12-10
+## Current hardware checkpoint — 2026-12-12
+
+These updates supersede the December 10 installation and readiness statements
+below. The earlier measurements remain historical evidence, not renewed acceptance.
+
+- **Installed app/backend:** the December 11 backend-only rollout installed
+  `2bb7335`, preserving GUI `0ba7294`, resources and receiver helpers. Deep/strict
+  signature verification passed and the previous app remains retained. Subsequent
+  backend checks reported idle capture and no pending storage recovery.
+- **Saved-recording API:** read-only installed-service queries on a failed recording
+  reported as containing about 24.9 million records returned four ordered, disjoint
+  eight-record pages, covering early and late cursors. An empty query after the
+  terminal page confirmed the tail. This checks bounded page/cursor behavior, not
+  full-dataset integrity or actual-window GUI rendering. Identity was anchored to
+  metadata, the scoped request and server filtering, not echoed by the records
+  response. No direct database access or full observation scan was performed.
+- **CatSniffer:** it reappeared, and an authorized bounded query reported Sniffle
+  1.11.0/API 0 compatibility. A separate refreshed profile retained the original
+  configuration and current binding metadata. The original profile was preserved.
+  The refreshed binding still requires physical identity review. Protocol response
+  and endpoint presence do not establish physical authentication or RF reception.
+- **M5 freeze recurrence:** on December 11, unresponsive buttons/frozen uptime
+  coincided with a 30-second passive observation containing zero bytes. One
+  authorized reset restored output: a 60-second observation retained 11,592 BLE
+  and 197 WiFi records, with 184 matching complete CRC blocks. Prefix/tail data
+  remained outside that verification and whole-stream acceptance stayed false.
+  The user confirmed button recovery. The reported dirty firmware revision was
+  not an independently verified binary. The ChipPowerOn reset path clears the
+  pinned HAL's retained RTC evidence, so a false fatal marker is inconclusive.
+- **Completed December 12 trials 001–003:** these remain unqualified for intentional
+  stall/expiry/retention acceptance. Trial 001 lacked its one-time readiness
+  warning and recorded a log drop. No gesture was requested. Trial 002 had
+  readiness receipts, but feeder progress and uptime continued after the attempted
+  gesture, establishing that the intentional stall was not entered. Trial 003
+  had no confirmed gesture within its bounded capture window. The later user
+  attempt occurred after default firmware was restored. After trial 002, the user
+  confirmed responsive buttons and advancing uptime on the restored default. At
+  the end of trial 003, known default `a8a113b` was restored with digest verification
+  and bounded normal output, and the user confirmed responsive buttons. These
+  checks do not establish durable freeze resolution. A separately prepared trial
+  004 is outside this checkpoint.
+- **Merged source:** [#381](https://github.com/dougborg/AirHound/pull/381) is merged
+  as `4122205`. [#397](https://github.com/dougborg/AirHound/pull/397) is merged as
+  `e4ef6cb`. UART integrity and retained-progress/watchdog diagnostics remain
+  experimental and default off. The latter adds repeatable readiness receipts
+  and a gesture tolerant of press skew/bounce, with deterministic tests and the
+  unchanged memory gate. Source integration does not establish watchdog expiry,
+  retained-marker recovery, runtime stack high-water or RF/endurance acceptance.
+  See the [diagnostic runbook](m5-retained-progress-diagnostic.md).
+
+No new ALFA reception qualification supersedes the earlier bounded warm trial.
+Full-rig GUI recording, repeat lifecycle/recovery and WiGLE acceptance remain open.
+The supporting rollout, readiness and trial receipts are retained locally. Raw
+captures, device identifiers and recording identifiers are not published here.
+The following checkpoints describe only their stated dates and builds.
+
+## Historical hardware checkpoint — 2026-12-10
 
 Installed GUI `0ba7294` and backend `d75c639` are unchanged. The security and
 storage writer-lock changes in [#391](https://github.com/dougborg/AirHound/pull/391)
