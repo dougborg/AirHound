@@ -1,15 +1,12 @@
 //! Opt-in ESP32 diagnostic; no peripheral/storage/task footprint when disabled.
 use airhound::retained_progress::{self as model, Task};
-#[cfg(feature = "m5-retained-progress-selftest")]
-use core::sync::atomic::AtomicBool;
-use core::sync::atomic::{fence, AtomicU32, Ordering};
+use core::sync::atomic::{fence, AtomicBool, AtomicU32, Ordering};
 
 struct Retained([AtomicU32; model::WORDS]);
 // SAFETY: all bit patterns are valid; boot validates the header and fields.
 unsafe impl esp_hal::Persistable for Retained {}
 #[esp_hal::ram(unstable(rtc_slow, persistent))]
 static RECORD: Retained = Retained([const { AtomicU32::new(0) }; model::WORDS]);
-#[cfg(feature = "m5-retained-progress-selftest")]
 static ARMED: AtomicBool = AtomicBool::new(false);
 
 pub fn boot() -> bool {
@@ -70,16 +67,34 @@ pub async fn feeder(mut wdt: esp_hal::timer::timg::Wdt<esp_hal::peripherals::TIM
     // substitute CPU-only reset: TIMG1 CPU reset affects only APP_CPU.
     wdt.enable();
     wdt.feed();
-    #[cfg(feature = "m5-retained-progress-selftest")]
-    {
-        ARMED.store(true, Ordering::Release);
-        log::warn!("SELFTEST artifact: release both buttons, hold A+B together 1s, release both to intentionally stall/reset");
-    }
+    mark(Task::Feeder, 3);
+    ARMED.store(true, Ordering::Release);
+    report();
     loop {
         mark(Task::Feeder, 2);
         wdt.feed();
         mark(Task::Feeder, 3);
         embassy_time::Timer::after(embassy_time::Duration::from_millis(model::FEED_MS)).await;
+    }
+}
+
+/// Reserved health admission bypasses the four-entry best-effort log channel.
+/// Still bounded/best-effort: repeat from the existing status task, and require
+/// an observed receipt before a gesture. Never await admission or UART here.
+#[inline(never)]
+pub fn report() {
+    let configured = ARMED.load(Ordering::Acquire);
+    let progress = RECORD.0[model::SLOT_START + Task::Feeder as usize].load(Ordering::Relaxed);
+    match model::readiness_line(
+        configured,
+        cfg!(feature = "m5-retained-progress-selftest"),
+        progress,
+    ) {
+        Ok(line) => crate::psram_output::publish_bytes(&line, airhound::output_pool::Kind::Health),
+        Err(_) => {
+            crate::serial_console::increment(&crate::SERIALIZE_ERRORS);
+            crate::serial_console::increment(&crate::serial_console::FORMAT_ERRORS);
+        }
     }
 }
 

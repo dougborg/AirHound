@@ -56,9 +56,15 @@ set, compiler, ELF/image SHA256 and exact board/USB power topology. Capture boot
 at 460800 baud without automatic serial reset. Do not initiate this test without
 hardware authorization.
 
-1. Confirm normal buttons/display/UART and the selftest warning. The watchdog
-   must be armed. Every boot starts gesture state unarmed, regardless of RTC
-   contents/reset cause.
+1. Confirm normal buttons/display/UART and two `Watchdog diagnostic:` health
+   receipts with `configured=true selftest=true` and changing `feed_progress`,
+   associated with this boot's exact clean firmware revision. The first is
+   attempted after HAL enable and first feed return; subsequent receipts use the
+   existing 30-second status cadence. Reserved health admission bypasses the
+   four-entry log queue but remains bounded/best-effort, with existing drop
+   accounting. Missing receipts do not prove unarmed state and must not authorize
+   the gesture. `configured` proves only those HAL calls returned, not physical
+   expiry. Every boot starts gesture state unarmed, regardless of RTC contents.
 2. Release both buttons for at least 100ms, press A+B together, hold both at
    least 1 second, then release both for at least 100ms. Partial initial chords
    abort; sequential release after a complete held chord is allowed. Release

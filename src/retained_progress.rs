@@ -10,6 +10,22 @@ pub const SELFTEST: u32 = 0x5354_414c;
 pub const FEED_MS: u64 = 1_000;
 pub const TIMEOUT_MS: u64 = 10_000;
 
+/// `configured` records that HAL enable and the first feed returned. Progress is
+/// the existing wrapping feeder slot, not a timestamp or hardware expiry proof.
+pub fn readiness_line(
+    configured: bool,
+    selftest: bool,
+    progress: u32,
+) -> Result<crate::protocol::MsgBuffer, core::fmt::Error> {
+    crate::serial_output::diagnostic(
+        log::Level::Info,
+        format_args!(
+            "Watchdog diagnostic: configured={} selftest={} feed_progress={:08x} feed_ms={} timeout_ms={}",
+            configured, selftest, progress, FEED_MS, TIMEOUT_MS
+        ),
+    )
+}
+
 #[derive(Clone, Copy)]
 #[repr(usize)]
 pub enum Task {
@@ -130,6 +146,20 @@ impl Gesture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readiness_receipt_distinguishes_configuration_mode_and_progress() {
+        let before = readiness_line(false, true, 0).unwrap();
+        assert_eq!(core::str::from_utf8(&before).unwrap(),
+            "INFO - Watchdog diagnostic: configured=false selftest=true feed_progress=00000000 feed_ms=1000 timeout_ms=10000\n");
+        let first = next(0, 3);
+        let later = next(next(first, 2), 3);
+        assert_eq!(core::str::from_utf8(&readiness_line(true, true, first).unwrap()).unwrap(),
+            "INFO - Watchdog diagnostic: configured=true selftest=true feed_progress=00000103 feed_ms=1000 timeout_ms=10000\n");
+        assert_eq!(core::str::from_utf8(&readiness_line(true, false, later).unwrap()).unwrap(),
+            "INFO - Watchdog diagnostic: configured=true selftest=false feed_progress=00000303 feed_ms=1000 timeout_ms=10000\n");
+        assert!(readiness_line(true, true, u32::MAX).is_ok());
+    }
 
     fn record() -> [u32; WORDS] {
         let mut words = [0; WORDS];
