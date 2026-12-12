@@ -10,7 +10,9 @@ public struct ReceiverStatus: Identifiable {
   public let metricsDescription: String
   public let retainedDiagnostics: String?
 
-  public static func decode(_ capture: JSONValue?, sourceEvents: [String: JSONValue]) -> [Self] {
+  public static func decode(
+    _ capture: JSONValue?, sourceEvents: [String: JSONValue], catchingUp: Bool = false
+  ) -> [Self] {
     guard case .array(let receivers) = capture?["receiver_health"]?["receivers"] else { return [] }
     return receivers.compactMap { receiver in
       guard let id = receiver["id"]?.string else { return nil }
@@ -53,7 +55,9 @@ public struct ReceiverStatus: Identifiable {
         metricsDescription: metrics,
         retainedDiagnostics: receiver["receiver"]?["backend"]?.string == "mt7610u_companion"
           || event?["type"]?.string == "external_scanner_status"
-          ? ExternalReceiverDiagnostics.describe(event) : nil)
+          ? (catchingUp
+            ? "Loading retained receiver diagnostics…"
+            : ExternalReceiverDiagnostics.describe(event)) : nil)
     }
   }
   private static func explanation(_ reason: String) -> String {

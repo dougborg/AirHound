@@ -35,10 +35,7 @@ final class SessionModel: ObservableObject {
   @Published var nextRun: String?
   @Published var receiverStatuses: [ReceiverStatus] = []
   @Published var healthCatchingUp = false
-  private var healthRun: String?
-  private var healthCursor: Int64 = 0
-  private var lastReportedHealth: JSONValue?
-  private var sourceEvents: [String: JSONValue] = [:]
+  private var receiverHealth = ReceiverHealthSnapshot()
   @Published var healthText = "No receiver status reported."
   @Published var error: String?
   @Published var captureFailure: String?
@@ -158,10 +155,7 @@ final class SessionModel: ObservableObject {
       self.leaveRecording()
       self.runs = []
       self.nextRun = nil
-      self.healthRun = nil
-      self.healthCursor = 0
-      self.lastReportedHealth = nil
-      self.sourceEvents = [:]
+      self.receiverHealth = ReceiverHealthSnapshot()
       self.capture = nil
       try self.restorePendingStart()
       self.inventory = try await client.inventory()
@@ -676,8 +670,10 @@ final class SessionModel: ObservableObject {
     }
   }
 
-  private func requireCurrent(_ submitted: BackendClient, epoch: UUID) throws {
-    guard connected, connectionEpoch == epoch, let current = client,
+  private func requireCurrent(
+    _ submitted: BackendClient, epoch: UUID, allowConnecting: Bool = false
+  ) throws {
+    guard connected || allowConnecting, connectionEpoch == epoch, let current = client,
       current.socket == submitted.socket,
       current.executable == submitted.executable
     else {
@@ -875,36 +871,38 @@ final class SessionModel: ObservableObject {
 
   private func update() async throws {
     guard let client else { return }
-    capture = captureEnabled ? try await client.status() : nil
+    let connection = connectionEpoch
+    let nextCapture = captureEnabled ? try await client.status() : nil
+    try requireCurrent(client, epoch: connection, allowConnecting: true)
+    capture = nextCapture
     captureFailure =
       capture?["last"]?["state"]?.string == "failed"
       ? (capture?["last"]?["error"]?.string
         ?? "The recording ended with a receiver or storage failure. Inspect its retained status records.")
       : nil
-    if let id = activeID ?? capture?["last"]?["run_id"]?.string {
-      if healthRun != id {
-        healthRun = id
-        healthCursor = 0
-        sourceEvents = [:]
-        lastReportedHealth = nil
+    var nextReceiverHealth = receiverHealth
+    do {
+      try await nextReceiverHealth.refresh(capture: capture) { id, after, limit in
+        try await client.records(runID: id, after: after, limit: limit)
       }
-      let events = try await client.records(runID: id, after: healthCursor, limit: 500)
-      for record in events.records {
-        if ["external_scanner_status", "ble_source_status"].contains(record.kind) {
-          sourceEvents[record.sourceID] = record.payload
-        } else if record.kind == "scanner_health" {
-          lastReportedHealth = record.payload
-        }
-      }
-      healthCursor = events.nextAfter
-      healthCatchingUp = events.hasMore
+    } catch {
+      try requireCurrent(client, epoch: connection, allowConnecting: true)
+      receiverHealth = nextReceiverHealth
+      receiverStatuses = []
+      healthCatchingUp = false
+      healthText = "Receiver status unavailable."
+      throw error
     }
-    let health = capture?["receiver_health"] ?? lastReportedHealth
+    try requireCurrent(client, epoch: connection, allowConnecting: true)
+    receiverHealth = nextReceiverHealth
+    healthCatchingUp = receiverHealth.catchingUp
+    let health = receiverHealth.health
     healthText =
       try health.map { String(decoding: try $0.data(pretty: true), as: UTF8.self) }
       ?? "No receiver status reported."
     receiverStatuses = ReceiverStatus.decode(
-      .object(["receiver_health": health ?? .null]), sourceEvents: sourceEvents)
+      .object(["receiver_health": health ?? .null]), sourceEvents: receiverHealth.sourceEvents,
+      catchingUp: receiverHealth.catchingUp)
     let page = try await client.recordings()
     let freshIDs = Set(page.runs.map(\.id))
     let retained = runs.filter { !freshIDs.contains($0.id) }
