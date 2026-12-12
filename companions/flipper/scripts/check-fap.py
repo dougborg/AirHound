@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Audit a feasibility FAP against the exact installed Momentum API export list.
 
-Requires pyelftools==0.32. This verifies static metadata/import availability, not
-loadability, relocation support, ABI behavior, stack headroom or hardware safety.
+Install pyelftools from requirements-dev.txt. The audit verifies static metadata
+and import availability. Loadability, relocation support, ABI behavior, stack
+headroom and hardware safety require separate checks.
 """
 import argparse
 import csv
