@@ -110,6 +110,9 @@ struct SessionView: View {
                     session.receiverStatusIsCurrent
                       ? receiver.phases : "Last reported: \(receiver.phases)")
                   Text(receiver.detail).font(.caption).foregroundStyle(.secondary)
+                  if let diagnostics = receiver.retainedDiagnostics {
+                    Text(diagnostics).font(.caption).textSelection(.enabled)
+                  }
                   Text(receiver.metricsDescription)
                     .font(.caption).monospacedDigit()
                 }
