@@ -166,6 +166,29 @@ mod tests {
     }
 
     #[test]
+    fn checksum_valid_headers_still_require_supported_version_and_boolean_flags() {
+        let base = record();
+        for (index, invalid) in [(1, VERSION + 1), (2, VERSION), (3, 2), (9, 2)] {
+            let mut words = base;
+            words[index] = invalid;
+            words[16] = header_checksum(&words);
+            assert!(!valid(&words), "accepted invalid header word {index}");
+        }
+        // A newer internally consistent version must also be rejected.
+        let mut words = base;
+        words[1] = VERSION + 1;
+        words[2] = !words[1];
+        words[16] = header_checksum(&words);
+        assert!(!valid(&words));
+        // Known dirty=true is supported metadata, not malformed metadata.
+        words = base;
+        words[3] = 1;
+        words[9] = 1;
+        words[16] = header_checksum(&words);
+        assert!(valid(&words));
+    }
+
+    #[test]
     fn identity_is_all_or_unknown() {
         assert_eq!(
             revision_words("0123456789abcdef0123456789abcdef01234567"),
