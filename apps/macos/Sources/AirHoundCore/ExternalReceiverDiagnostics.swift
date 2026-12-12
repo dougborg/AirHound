@@ -7,12 +7,12 @@ enum ExternalReceiverDiagnostics {
     let invalid = event?["diagnostics_invalid"] == .bool(true)
     guard case .object(let report) = event?["diagnostics_v1"] else {
       return invalid
-        ? "Latest receiver diagnostic report was invalid. No retained diagnostic details are available."
+        ? "An invalid receiver diagnostic report was observed. No retained diagnostic details are available."
         : "Receiver diagnostic details were not reported."
     }
     let heading =
       invalid
-      ? "Retained receiver diagnostics (latest report was invalid):"
+      ? "Retained receiver diagnostics (an invalid report was observed):"
       : "Last reported receiver diagnostics:"
     return heading + "\n" + failure(report["last_failure"], label: "Primary failure")
       + "\n" + failure(report["last_cleanup_failure"], label: "Cleanup failure")
