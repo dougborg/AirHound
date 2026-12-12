@@ -4358,106 +4358,6 @@
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Root independently reviewed source 22f54b69f1e0f4641a0655bb2a6bf2265ab48f7e and exact 11-add/12-remove context refresh; unchanged ManualTime/causal completion semantics and two-second reap policy."
     },
-    "0150bd52011da106fadae8a0001836d6b5c7937588137b4946a5a3891bed0f75": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-read",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "251ef8e3ca4042ff82a6e499093cb44d8fa14a7f527c1c15f31e809b9c5ab2a2": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "delay-or-deadline",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "5e5d01c8bfca8c50ff3bb1d34559090ad44dbd80a50e4dd48fd02b859b27bffe": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-reference",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "6b20f0b1e8c737af350f0dcf305005d6bf8daef616dd8534486517b266cecd5a": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-read",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "73a7f296cc9ecdb3a126c6df19eebea92c9dd3352a0af4fb872cf5504e48a61f": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-reference",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "80f5d128a0164be045b0ea4d71a7520a93abd5b3671c059cee27754c30066482": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "delay-or-deadline",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "b01c06c881caf5e5287e4232c2c6ec5594d4d4799086137061bde126a9a753bb": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-reference",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "c87f5f70df2386a8735006f45b7f92632c0bc22052ae6789c1ec191623b40baa": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-reference",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "ce3d5c2c6323419c68e5ba26cd349b9d1548e086a6dc5bd9fbfbb1286b508411": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-read",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
-    "e6afdff2773ff2096feac2bc3723a7b913d5d4d60c3ecd38a82696c239851066": {
-      "path": "hostd/src/external_scanner.rs",
-      "scope": "scan_loop_with_timeouts",
-      "rule": "clock-read",
-      "context_sha256": "6134706f1b2dfa34e9e82040e67b86016e374732d5c7d23c1be0be53ebbc234b",
-      "category": "virtual-time",
-      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
-      "tracking": "https://github.com/dougborg/AirHound/issues/329",
-      "review": "Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
-    },
     "d89564c681a753bdc0d62226706816ef730a88715ffa4812be3c67330df73e89": {
       "category": "virtual-time",
       "reason": "This test runs inside manual_time. The frozen Instant only supplies filter-task elapsed-time origin; channel closure and writer completion establish completion, and assertions compare retained diagnostics and source identity rather than elapsed wall time.",
@@ -4767,6 +4667,106 @@
       "reason": "The injected Clock methods return or increment a scalar controlled by synthetic serial events; sleep advances virtual time without waiting.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent root review inspected and approved this exact fingerprint/context and the observe.time replacement in every test invocation; physical trial duration is separate from software correctness. Root independently reviewed the strict-monitor fixture update: valid synthetic BLE fields and three CRC-valid malformed-record rejection cases only; injected Clock and replacement remain unchanged. Approved this exact replacement context."
+    },
+    "d60bf7d6d3cf0c3533108f72099f766a58d1a8c007d45c1fc66ea4d05b5d5d6e": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-read",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "1b71bba83f7a4ab557ec23b0e2d40de9744aa1dbc8d7dba4306593b9d120cdd2": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-reference",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "683f8113de845f27f4ce97641bdaa76fe68c99087d6f8211e8d70724c9198d10": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-read",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "ec98e3b474c717c853aa8d7f3b77a165939eb5c8f0dce849bb5b2a8dd1e65959": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-reference",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "2e0c950c3e74b08d7a271f314aff73359a92b16e8ebc177004a1f78fddc8fe00": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "delay-or-deadline",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "65b345d8defbf2425e0ff50b938db1349440f9cae088e026bdb463705194669b": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-read",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "b96c6d74b4b7936ffd442342243c894c4463036d98eb0ad0b1189412c606bcdd": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-reference",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "d532106e30d88baa5b8d86c30d0931b6df2f071e48530b8edab24a27e9def4cc": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-read",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "bc2e295b60fbacdd1e52628a879cf0ed2a90a4464dfcba057878b6308543a082": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "clock-reference",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "6cc712cba8d41d245b96909c21f1dee6652d32b65b40e41bf7bfa13151711274": {
+      "path": "hostd/src/external_scanner.rs",
+      "scope": "scan_loop_with_timeouts",
+      "rule": "delay-or-deadline",
+      "context_sha256": "c7b8f8741b0c097d3e9c3427c409ae2925dfcc29d3951cb91fb2a616cf507cb6",
+      "category": "virtual-time",
+      "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
     }
   },
   "migration_baseline": {
