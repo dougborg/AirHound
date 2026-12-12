@@ -189,7 +189,7 @@ async fn start_source(
         },
         Source::NativeBle { adapter } => {
             let Some((adapter, receiver)) =
-                ble::initialize(receiver::selected(adapter.as_deref()), &control, &tx).await?
+                ble::initialize_selected(adapter.as_deref(), &control, &tx).await?
             else {
                 return Ok(());
             };

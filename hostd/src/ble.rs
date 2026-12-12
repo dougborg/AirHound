@@ -9,12 +9,42 @@ use crate::health::{Phase, Scanner};
 use crate::ScanEvent;
 use airhound::scanner::BleEvent;
 
+/// Track bounded native startup without attributing a timeout to permission or power.
+pub async fn initialize_selected(
+    requested: Option<&str>,
+    control: &crate::control::ScanControl,
+    tx: &mpsc::Sender<ScanEvent>,
+) -> std::io::Result<Option<(Adapter, crate::receiver::Receiver)>> {
+    let stage = std::sync::Mutex::new(crate::receiver::StartupStage::Manager);
+    let progress = |next: crate::receiver::StartupStage| {
+        *stage.lock().unwrap() = next;
+        control.set_health(Scanner::Ble, Phase::Initializing, next.label());
+    };
+    initialize_with_stage(
+        crate::receiver::selected_with_progress(requested, &progress),
+        control,
+        tx,
+        || stage.lock().unwrap().label(),
+    )
+    .await
+}
+
 /// Bound adapter initialization and cancel it cooperatively at shutdown.
 /// A timeout is not proof of denial: the adapter may also be off/unavailable.
-pub async fn initialize<T>(
+#[cfg(test)]
+async fn initialize<T>(
     future: impl std::future::Future<Output = Result<T, btleplug::Error>>,
     control: &crate::control::ScanControl,
     tx: &mpsc::Sender<ScanEvent>,
+) -> std::io::Result<Option<T>> {
+    initialize_with_stage(future, control, tx, || "unspecified").await
+}
+
+async fn initialize_with_stage<T>(
+    future: impl std::future::Future<Output = Result<T, btleplug::Error>>,
+    control: &crate::control::ScanControl,
+    tx: &mpsc::Sender<ScanEvent>,
+    stage: impl Fn() -> &'static str,
 ) -> std::io::Result<Option<T>> {
     let mut state = control.subscribe();
     let operation = tokio::time::timeout(std::time::Duration::from_secs(10), future);
@@ -29,7 +59,7 @@ pub async fn initialize<T>(
             result = &mut operation => return match result {
                 Ok(result) => result.map(Some).map_err(std::io::Error::other),
                 Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut,
-                    "BLE adapter initialization timed out; check Bluetooth permission and power, then restart AirHound")),
+                    format!("BLE adapter initialization timed out at {}; permission and power state are unconfirmed; check Bluetooth permission for AirHound (including the app that launched this service) and adapter power, respond to any permission prompt, then retry", stage()))),
             }
         }
     }
@@ -410,6 +440,27 @@ mod tests {
             );
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn startup_timeout_reports_last_stage_without_restarting_deadline() {
+        crate::test_support::manual_time(async {
+            let (tx, _rx) = mpsc::channel(1);
+            let control = crate::control::ScanControl::new(true);
+            let stage = std::sync::Mutex::new(crate::receiver::StartupStage::Adapters);
+            let operation = initialize_with_stage(
+                std::future::pending::<Result<(), btleplug::Error>>(), &control, &tx,
+                || stage.lock().unwrap().label());
+            tokio::pin!(operation);
+            pending_once(operation.as_mut()).await;
+            tokio::time::advance(std::time::Duration::from_secs(9)).await;
+            *stage.lock().unwrap() = crate::receiver::StartupStage::State;
+            pending_once(operation.as_mut()).await;
+            tokio::time::advance(std::time::Duration::from_millis(1001)).await;
+            let error = operation.await.unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            assert_eq!(error.to_string(), "BLE adapter initialization timed out at adapter_state_query; permission and power state are unconfirmed; check Bluetooth permission for AirHound (including the app that launched this service) and adapter power, respond to any permission prompt, then retry");
+        }).await;
     }
 
     fn make_props() -> PeripheralProperties {
