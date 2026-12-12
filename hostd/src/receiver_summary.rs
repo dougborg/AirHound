@@ -33,6 +33,7 @@ pub fn project(
                 | "recovering"
                 | "reconnecting"
                 | "stopped"
+                | "finished"
                 | "failed"
                 | "unavailable"
         )

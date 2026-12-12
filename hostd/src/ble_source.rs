@@ -617,6 +617,27 @@ async fn scan_inner(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    #[test]
+    fn emitted_source_states_survive_capture_summary_projection() {
+        let stats = super::Stats {
+            packets: 7,
+            host_drops: 2,
+            generation: 3,
+            reconnects: 1,
+        };
+        // Every state emitted by status() callers, including successful PCAP EOF.
+        for state in ["running", "reconnecting", "stopped", "finished", "failed"] {
+            let crate::ScanEvent::BleSourceStatus(value) = super::status(&stats, state) else {
+                panic!("expected BLE source status");
+            };
+            let summary = crate::receiver_summary::project(&value, None).unwrap();
+            assert_eq!(summary["state"], state);
+            assert_eq!(summary["packets"], 7);
+            assert_eq!(summary["host_dropped_packets"], 2);
+            assert_eq!(summary["generation"], 3);
+            assert_eq!(summary["reconnect_attempts"], 1);
+        }
+    }
     use super::*;
     use crate::ble_packet::tests::{frame, pcap};
     use tokio::io::AsyncWriteExt;
