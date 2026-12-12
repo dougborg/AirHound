@@ -105,8 +105,9 @@ pub fn initialize(words: &mut [u32; WORDS], revision: &str, dirty: &str, selftes
 }
 
 /// Explicit physical selftest arming, unarmed on EVERY boot. Requires stable
-/// release, then both buttons held for 1s, then stable release. A partial chord
-/// aborts arming. No retained state can trigger this gesture.
+/// release, then both buttons continuously held for 1s, then stable release.
+/// Press skew is allowed; bounce restarts the affected qualification interval.
+/// No retained state can trigger this gesture.
 #[derive(Default)]
 pub struct Gesture {
     state: u8,
@@ -127,14 +128,13 @@ impl Gesture {
                 self.state = 3;
                 self.since = now;
             }
-            2 if a || b => self.state = 0,
-            3 if !a || !b => self.state = 0,
+            3 if !a || !b => self.state = 2,
             3 if elapsed >= 1_000 => self.state = 4,
             4 if !a && !b => {
                 self.state = 5;
                 self.since = now;
             }
-            5 if a || b => self.state = 0,
+            5 if a || b => self.state = 4,
             5 if elapsed >= 100 => {
                 self.state = 6;
                 return true;
@@ -271,35 +271,57 @@ mod tests {
     }
 
     #[test]
-    fn sequential_release_allowed_but_release_bounce_requires_fresh_gesture() {
+    fn staggered_press_and_bounce_restart_qualification_without_discarding_gesture() {
+        for swap_buttons in [false, true] {
+            let mut g = Gesture::default();
+            for (a, b, now) in [
+                (false, false, 0),
+                (false, false, 100),
+                (true, false, 200), // ordinary human press skew
+                (true, true, 260),
+                (false, true, 280), // contact bounce restarts the entire hold
+                (true, true, 300),
+                (true, true, 1_299),
+                (true, true, 1_300),  // qualified, but not yet released
+                (false, true, 1_320), // sequential release is allowed
+                (false, false, 1_360),
+                (true, false, 1_380), // release bounce restarts all 100ms
+                (false, false, 1_400),
+                (false, false, 1_499),
+            ] {
+                let (a, b) = if swap_buttons { (b, a) } else { (a, b) };
+                assert!(!g.update(a, b, now), "premature acceptance at {now}");
+            }
+            assert!(g.update(false, false, 1_500));
+            assert!(!g.update(false, false, 1_600));
+            assert!(!g.update(true, true, 1_700));
+            assert!(!g.update(true, true, 2_700));
+            assert!(!g.update(false, false, 2_800));
+            assert!(!g.update(false, false, 2_900));
+        }
+    }
+
+    #[test]
+    fn initial_release_bounce_requires_a_fresh_continuous_release() {
         let mut g = Gesture::default();
         for (a, b, now) in [
-            (false, false, 0),
+            (true, true, 0),
             (false, false, 100),
-            (true, true, 200),
-            (true, true, 1_200),
-            (false, true, 1_300),
-            (false, true, 1_500),
-            (false, false, 1_600),
-            (false, false, 1_699),
+            (true, false, 180),
+            (false, false, 200),
+            (false, false, 299),
+            (true, true, 300),
+            (true, true, 5_000),
+            (false, false, 5_100),
+            (false, false, 5_200),
+            (true, true, 5_300),
+            (true, true, 6_300),
+            (false, false, 6_400),
+            (false, false, 6_499),
         ] {
             assert!(!g.update(a, b, now));
         }
-        assert!(g.update(false, false, 1_700));
-        let mut g = Gesture::default();
-        for (a, b, now) in [
-            (false, false, 0),
-            (false, false, 100),
-            (true, true, 200),
-            (true, true, 1_200),
-            (false, false, 1_300),
-            (true, false, 1_320),
-            (false, false, 1_400),
-            (false, false, 1_500),
-            (false, false, 5_000),
-        ] {
-            assert!(!g.update(a, b, now));
-        }
+        assert!(g.update(false, false, 6_500));
     }
 
     #[test]
@@ -323,20 +345,27 @@ mod tests {
     }
 
     #[test]
-    fn bounce_and_partial_chord_never_arm() {
-        let mut g = Gesture::default();
-        for (a, b, now) in [
-            (false, false, 0),
-            (false, false, 100),
-            (true, false, 200),
-            (true, true, 300),
-            (true, true, 2_000),
-            (false, false, 2_100),
-            (true, true, 2_110),
-            (false, false, 2_120),
-            (false, false, 2_220),
-        ] {
-            assert!(!g.update(a, b, now));
+    fn single_buttons_and_brief_chords_never_accumulate_hold_time() {
+        for swap_buttons in [false, true] {
+            let mut g = Gesture::default();
+            for (a, b, now) in [
+                (false, false, 0),
+                (false, false, 100),
+                (true, false, 200),
+                (true, false, 20_000),
+                (false, false, 20_100),
+                (false, false, 20_200),
+                (true, true, 20_300),
+                (true, true, 21_299),
+                (false, true, 21_300), // no positive both-held sample at 1s
+                (true, true, 21_320),
+                (true, true, 22_319),
+                (false, false, 22_320),
+                (false, false, 30_000),
+            ] {
+                let (a, b) = if swap_buttons { (b, a) } else { (a, b) };
+                assert!(!g.update(a, b, now));
+            }
         }
     }
 }

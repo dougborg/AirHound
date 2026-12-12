@@ -65,10 +65,13 @@ hardware authorization.
    accounting. Missing receipts do not prove unarmed state and must not authorize
    the gesture. `configured` proves only those HAL calls returned, not physical
    expiry. Every boot starts gesture state unarmed, regardless of RTC contents.
-2. Release both buttons for at least 100ms, press A+B together, hold both at
-   least 1 second, then release both for at least 100ms. Partial initial chords
-   abort; sequential release after a complete held chord is allowed. Release
-   bounce aborts and requires a fresh gesture. No held-at-boot input can trigger.
+2. Release both buttons for at least 100ms, press A+B (normal press skew is
+   allowed), hold both continuously at least 1 second, then release both for at
+   least 100ms. Contact bounce restarts the applicable hold/release interval,
+   rather than discarding the entire gesture. Sequential release after the
+   qualified hold is allowed. No held-at-boot input can trigger without a fresh
+   stable full release first. Single-button presses and brief chords cannot
+   qualify the gesture.
 3. The code writes the known `SELFTEST` marker then spins without yielding.
    Expect hardware recovery within the configured timeout from the last feed.
 4. Require a complete boot log with MWDT1 global/core reset (ESP32 cause 0x08),
@@ -103,3 +106,17 @@ no diagnostic record/feeder/gesture symbols. Retain all three ELFs separately.
 Measure additional internal RAM/task storage and inspect boot stack allocation
 before scheduling hardware. Do not accept a compilation alone as this budget
 check. Existing tight historical DRAM margin makes this a release gate.
+
+
+## Trial interpretation before the practical gesture update
+
+The initial `a8a113b` trial streamed normally but its one-time readiness warning
+was absent with one recorded log drop, so no gesture/expiry proof was attempted.
+The `10aacb7` trial produced the revised readiness receipts. After the user's
+attempted gesture, same-boot feeder progress and uptime continued (91 to 121
+seconds), proving the intentional executor stall was not entered in that interval.
+That was a gesture-recognition failure, not evidence that hardware watchdog expiry
+failed. Its raw-GPIO state machine discarded a press upon any sampled one-button
+state or bounce. The updated gesture tolerates skew and restarts qualification
+intervals on bounce; hardware acceptance still requires a new reviewed artifact
+and explicitly authorized trial. Previous trial evidence must remain unchanged.
