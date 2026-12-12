@@ -90,7 +90,9 @@ pub fn report() {
         cfg!(feature = "m5-retained-progress-selftest"),
         progress,
     ) {
-        Ok(line) => crate::psram_output::publish_bytes(&line, airhound::output_pool::Kind::Health),
+        Ok(line) => {
+            crate::psram_output::publish_bytes(line.as_bytes(), airhound::output_pool::Kind::Health)
+        }
         Err(_) => {
             crate::serial_console::increment(&crate::SERIALIZE_ERRORS);
             crate::serial_console::increment(&crate::serial_console::FORMAT_ERRORS);

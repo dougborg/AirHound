@@ -16,14 +16,16 @@ pub fn readiness_line(
     configured: bool,
     selftest: bool,
     progress: u32,
-) -> Result<crate::protocol::MsgBuffer, core::fmt::Error> {
-    crate::serial_output::diagnostic(
-        log::Level::Info,
-        format_args!(
-            "Watchdog diagnostic: configured={} selftest={} feed_progress={:08x} feed_ms={} timeout_ms={}",
-            configured, selftest, progress, FEED_MS, TIMEOUT_MS
-        ),
-    )
+) -> Result<heapless::String<160>, core::fmt::Error> {
+    use core::fmt::Write;
+    // Fixed policy fields avoid promoted u64 formatting constants in internal
+    // DRAM. A policy change must update the receipt rather than silently drift.
+    const { assert!(FEED_MS == 1_000 && TIMEOUT_MS == 10_000) };
+    let mut line = heapless::String::new();
+    writeln!(line,
+        "INFO - Watchdog diagnostic: configured={} selftest={} feed_progress={:08x} feed_ms=1000 timeout_ms=10000",
+        configured, selftest, progress)?;
+    Ok(line)
 }
 
 #[derive(Clone, Copy)]
@@ -150,15 +152,25 @@ mod tests {
     #[test]
     fn readiness_receipt_distinguishes_configuration_mode_and_progress() {
         let before = readiness_line(false, true, 0).unwrap();
-        assert_eq!(core::str::from_utf8(&before).unwrap(),
+        assert_eq!(before.as_str(),
             "INFO - Watchdog diagnostic: configured=false selftest=true feed_progress=00000000 feed_ms=1000 timeout_ms=10000\n");
         let first = next(0, 3);
         let later = next(next(first, 2), 3);
-        assert_eq!(core::str::from_utf8(&readiness_line(true, true, first).unwrap()).unwrap(),
+        assert_eq!(readiness_line(true, true, first).unwrap().as_str(),
             "INFO - Watchdog diagnostic: configured=true selftest=true feed_progress=00000103 feed_ms=1000 timeout_ms=10000\n");
-        assert_eq!(core::str::from_utf8(&readiness_line(true, false, later).unwrap()).unwrap(),
+        assert_eq!(readiness_line(true, false, later).unwrap().as_str(),
             "INFO - Watchdog diagnostic: configured=true selftest=false feed_progress=00000303 feed_ms=1000 timeout_ms=10000\n");
-        assert!(readiness_line(true, true, u32::MAX).is_ok());
+        assert_eq!(readiness_line(false, false, u32::MAX).unwrap().len(), 113);
+        // Both booleans' longest spelling is false; u32 hex width is always 8.
+        // Exhaust both booleans and the numeric endpoints to prove the bound.
+        for configured in [false, true] {
+            for selftest in [false, true] {
+                for progress in [0, u32::MAX] {
+                    let line = readiness_line(configured, selftest, progress).unwrap();
+                    assert!(line.len() <= 113);
+                }
+            }
+        }
     }
 
     fn record() -> [u32; WORDS] {
