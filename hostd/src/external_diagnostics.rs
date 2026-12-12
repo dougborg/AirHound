@@ -353,6 +353,23 @@ mod tests {
     }
 
     #[test]
+    fn valid_report_after_invalid_replaces_details_but_preserves_invalid_history() {
+        let mut snapshot = Snapshot::default();
+        snapshot.observe(&serde_json::json!({"diagnostics_v1":sample()}));
+        snapshot.observe(&serde_json::json!({"diagnostics_v1":"bad"}));
+        let later = serde_json::json!({"last_failure":null,"last_cleanup_failure":null});
+        snapshot.observe(&serde_json::json!({"diagnostics_v1":later.clone()}));
+        assert!(
+            snapshot.invalid,
+            "invalid records remain part of the history"
+        );
+        assert_eq!(
+            serde_json::to_value(snapshot.value.unwrap()).unwrap(),
+            later
+        );
+    }
+
+    #[test]
     fn missing_optional_metadata_is_compatible_and_malformed_evidence_is_explicit() {
         let mut snapshot = Snapshot::default();
         snapshot.observe(&serde_json::json!({"state":"running"}));

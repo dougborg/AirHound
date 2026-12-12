@@ -32,7 +32,7 @@ final class ExternalReceiverDiagnosticsTests: XCTestCase {
     XCTAssertTrue(text.contains("drain: transfer budget"))
   }
 
-  func testInvalidLatestReportDoesNotRelabelRetainedDetailsAsCurrent() throws {
+  func testObservedInvalidReportDoesNotImplyLatestReportInvalid() throws {
     XCTAssertEqual(
       ExternalReceiverDiagnostics.describe(nil), "Receiver diagnostic details were not reported.")
     let invalid = try decode(#"{"diagnostics_invalid":true}"#)
@@ -41,8 +41,19 @@ final class ExternalReceiverDiagnosticsTests: XCTestCase {
       #"{"diagnostics_invalid":true,"diagnostics_v1":{"last_failure":{"operation":"receive","kind":"usb"},"last_cleanup_failure":null}}"#
     )
     let text = ExternalReceiverDiagnostics.describe(retained)
-    XCTAssertTrue(text.hasPrefix("Retained receiver diagnostics (latest report was invalid):"))
+    XCTAssertTrue(text.hasPrefix("Retained receiver diagnostics (an invalid report was observed):"))
     XCTAssertTrue(text.contains("Primary failure: receive / usb"))
+    XCTAssertFalse(text.contains("latest"))
+    // The backend keeps diagnostics_invalid set even when a later valid report
+    // replaces the retained details. The warning cannot date the invalid report.
+    let laterValid = try decode(
+      #"{"diagnostics_invalid":true,"diagnostics_v1":{"last_failure":{"operation":"stop_shutdown","kind":"other"},"last_cleanup_failure":null}}"#
+    )
+    let laterText = ExternalReceiverDiagnostics.describe(laterValid)
+    XCTAssertTrue(laterText.contains("an invalid report was observed"))
+    XCTAssertTrue(laterText.contains("Primary failure: stop shutdown / other"))
+    XCTAssertFalse(laterText.contains("Primary failure: receive / usb"))
+    XCTAssertFalse(laterText.contains("latest"))
   }
 
   func testUntrustedStringsAndOutOfRangeNumbersAreNotPresented() throws {
