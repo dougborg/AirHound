@@ -12,7 +12,9 @@ After filter/output/display startup, a separate Embassy task owns TIMG1's MWDT.
 It feeds every 1 second; hardware stage 0 expires after 10 seconds without a
 feed and resets the digital main system without requiring an interrupt handler
 or further executor polls. Startup before this task runs is not covered.
-Unknown build revision or dirty metadata disables watchdog acquisition/arming.
+Unknown build revision or malformed/unknown dirty flag disables watchdog
+acquisition/arming. A known `dirty=true` flag is recorded but does not disable the
+experiment; hardware artifacts must separately satisfy the clean-build gate.
 The pinned HAL disables all watchdogs during init. Source inspection finds only
 TIMG0.timer0 assigned to esp-rtos, with no TIMG1 use in application, esp-radio or
 esp-rtos Rust source; opaque vendor behavior still requires hardware validation.
@@ -74,9 +76,9 @@ hardware authorization.
 6. Only after passing, use a clean non-selftest diagnostic artifact for a real
    capture. Confirm the normal build cannot intentionally stall by gesture.
 
-Fatal marker true positively identifies hook entry; marker false only excludes
-that entry within a successfully retained/validated compatible boot record's
-limits. A watchdog reset means feeding missed its deadline. It does not prove
+Fatal marker true positively identifies hook entry. A false marker never excludes
+hook entry: reset can interrupt that separate marker write even when the progress
+header remains valid. A watchdog reset means feeding missed its deadline. It does not prove
 all tasks stopped, distinguish IRQ masking from executor starvation, establish
 the root cause, or detect a stopped button/display task while the feeder still
 runs. An independent ISR heartbeat would be a separate scoped experiment.
