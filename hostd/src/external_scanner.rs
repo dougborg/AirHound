@@ -538,11 +538,18 @@ async fn scan_loop_with_timeouts(
         },
     )
     .await;
+    combine_capture_and_shutdown(result, cleanup)
+}
+
+fn combine_capture_and_shutdown(
+    result: io::Result<()>,
+    cleanup: io::Result<serde_json::Value>,
+) -> io::Result<()> {
     match (result, cleanup) {
         (Ok(()), Ok(_)) => Ok(()),
         (Err(e), Ok(_)) | (Ok(()), Err(e)) => Err(e),
         (Err(e), Err(cleanup)) => Err(error(&format!(
-            "{e}; companion cleanup also failed: {cleanup}"
+            "{e}; companion shutdown outcome: {cleanup}"
         ))),
     }
 }
@@ -605,7 +612,16 @@ impl ShutdownFailure {
 
 impl fmt::Display for ShutdownFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.reason)?;
+        write!(
+            f,
+            "{}; {}",
+            self.reason,
+            if self.cleanup_acknowledgement_qualified {
+                "radio cleanup acknowledged"
+            } else {
+                "radio cleanup unconfirmed"
+            }
+        )?;
         if let Some(status) = self.outcome.exit_status {
             write!(f, "; observed {status}")?;
         }
@@ -1209,6 +1225,59 @@ exit 3
             }
         })
         .await;
+    }
+
+    #[test]
+    fn nonzero_exit_reports_cleanup_evidence_without_reclassifying_capture() {
+        use std::os::unix::process::ExitStatusExt;
+        for (message, acknowledged) in [
+            (
+                serde_json::json!({"cleanup_verified":true,"usb_device":{"selector":"usb:1:1.1"},"mcu_timeouts":0}),
+                true,
+            ),
+            (
+                serde_json::json!({"cleanup_verified":true,"usb_device":{"selector":"usb:9:9"}}),
+                false,
+            ),
+            (
+                serde_json::json!({"cleanup_verified":false,"usb_device":{"selector":"usb:1:1.1"}}),
+                false,
+            ),
+            (serde_json::json!({"cleanup_verified":true}), false),
+        ] {
+            for capture_failed in [false, true] {
+                let mut failure = ShutdownFailure {
+                    reason: "companion exited unsuccessfully".into(),
+                    outcome: ShutdownOutcome {
+                        stopped: Some(message.clone()),
+                        exit_status: Some(ExitStatus::from_raw(1 << 8)),
+                        reaped: true,
+                        ..Default::default()
+                    },
+                    cleanup_acknowledgement_qualified: false,
+                    cleanup_qualification_error: None,
+                };
+                let mut selected = Some("usb:1:1.1".into());
+                failure.qualify(Some("usb:1:1.1"), &mut selected, &mut 0, &mut 0);
+                let capture = if capture_failed {
+                    Err(error("companion stopped unexpectedly"))
+                } else {
+                    Ok(())
+                };
+                let result = combine_capture_and_shutdown(capture, Err(io::Error::other(failure)));
+                let text = result.unwrap_err().to_string();
+                assert!(text.contains("companion exited unsuccessfully"));
+                assert!(text.contains("reaped=true"));
+                assert!(text.contains("termination_requested=false"));
+                assert!(!text.contains("companion cleanup also failed"));
+                assert_eq!(text.contains("radio cleanup acknowledged"), acknowledged);
+                assert_eq!(text.contains("radio cleanup unconfirmed"), !acknowledged);
+                assert_eq!(text.contains("companion shutdown outcome:"), capture_failed);
+                if acknowledged {
+                    assert!(text.contains("producer_mcu_timeouts=0"));
+                }
+            }
+        }
     }
 
     #[test]
