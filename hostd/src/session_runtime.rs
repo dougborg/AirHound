@@ -50,6 +50,17 @@ pub(crate) struct EventSource {
     ingress_sequence: u64,
 }
 
+#[cfg(test)]
+impl EventSource {
+    pub(crate) fn fixture(receiver_id: &str, ingress_sequence: u64) -> Self {
+        Self {
+            session_id: "fixture-session".into(),
+            receiver_id: receiver_id.into(),
+            ingress_sequence,
+        }
+    }
+}
+
 pub(crate) fn load(path: &std::path::Path) -> io::Result<SessionConfig> {
     use std::io::Read;
     let mut options = std::fs::OpenOptions::new();

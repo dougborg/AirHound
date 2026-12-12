@@ -16,6 +16,7 @@ struct ReceiverHealth {
     health: Arc<Mutex<Snapshot>>,
     receiver: Arc<Mutex<Option<crate::receiver::Receiver>>>,
     assignment: serde_json::Value,
+    summary: Arc<Mutex<Option<serde_json::Value>>>,
 }
 
 #[derive(Default)]
@@ -32,6 +33,7 @@ pub struct ScanControl(
     Arc<Mutex<Option<crate::gpsd::Source>>>,
     Arc<Mutex<Vec<ReceiverHealth>>>,
     Arc<Mutex<TerminalResult>>,
+    Arc<Mutex<Option<serde_json::Value>>>,
 );
 
 impl ScanControl {
@@ -48,12 +50,14 @@ impl ScanControl {
             Arc::new(Mutex::new(None)),
             Arc::new(Mutex::new(Vec::new())),
             Arc::new(Mutex::new(TerminalResult::default())),
+            Arc::new(Mutex::new(None)),
         )
     }
     /// Shares session pause/shutdown and location, but keeps receiver health isolated.
     pub fn fork_receiver(&self, id: String, assignment: serde_json::Value) -> Self {
         let health = Arc::new(Mutex::new(Snapshot::default()));
         let receiver = Arc::new(Mutex::new(None));
+        let summary = Arc::new(Mutex::new(None));
         self.4
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -62,6 +66,7 @@ impl ScanControl {
                 health: health.clone(),
                 receiver: receiver.clone(),
                 assignment,
+                summary: summary.clone(),
             });
         Self(
             self.0.clone(),
@@ -70,6 +75,7 @@ impl ScanControl {
             self.3.clone(),
             Arc::new(Mutex::new(Vec::new())),
             Arc::new(Mutex::new(TerminalResult::default())),
+            summary,
         )
     }
     pub fn set_location_source(&self, source: crate::gpsd::Source) {
@@ -198,6 +204,33 @@ impl ScanControl {
             receiver.availability = availability;
         }
     }
+    /// Last processed status projection. Separate from durable health messages to
+    /// avoid emitting extra records whenever counters change.
+    pub fn set_receiver_summary(
+        &self,
+        value: &serde_json::Value,
+        diagnostics: Option<&airhound_hostd::external_diagnostics::Diagnostics>,
+    ) {
+        if let Some(summary) = crate::receiver_summary::project(value, diagnostics) {
+            *self.6.lock().unwrap_or_else(|e| e.into_inner()) = Some(summary);
+        }
+    }
+    pub fn receiver_summaries(&self) -> serde_json::Value {
+        let sources = self.4.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::Value::Object(
+            sources
+                .iter()
+                .filter_map(|source| {
+                    source
+                        .summary
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                        .map(|summary| (source.id.clone(), summary))
+                })
+                .collect(),
+        )
+    }
     pub fn health_message(&self) -> serde_json::Value {
         let mut value = serde_json::json!({"type":"scanner_health", "schema_version":1,
             "scan_requested":self.load(Ordering::Relaxed), "scanners":self.health()});
@@ -292,6 +325,33 @@ pub async fn wait_running<T>(state: &mut watch::Receiver<State>, tx: &mpsc::Send
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    #[test]
+    fn receiver_summaries_are_source_scoped_and_do_not_change_durable_health() {
+        let root = ScanControl::new(true);
+        let first = root.fork_receiver("one".into(), serde_json::json!({}));
+        let second = root.fork_receiver("two".into(), serde_json::json!({}));
+        let before = root.health_message();
+        assert_eq!(root.receiver_summaries(), serde_json::json!({}));
+        first.set_receiver_summary(
+            &serde_json::json!({"type":"ble_source_status","packets":10}),
+            None,
+        );
+        second.set_receiver_summary(
+            &serde_json::json!({"type":"ble_source_status","packets":20}),
+            None,
+        );
+        first.set_receiver_summary(
+            &serde_json::json!({"type":"ble_source_status","packets":30}),
+            None,
+        );
+        assert_eq!(root.receiver_summaries()["one"]["packets"], 30);
+        assert_eq!(root.receiver_summaries()["two"]["packets"], 20);
+        assert_eq!(root.health_message(), before);
+        let next = ScanControl::new(true);
+        next.fork_receiver("one".into(), serde_json::json!({}));
+        assert_eq!(next.receiver_summaries(), serde_json::json!({}));
+    }
+
     #[test]
     fn terminal_result_does_not_infer_failure_from_adapter_phase() {
         let control = ScanControl::new(true);

@@ -16,6 +16,7 @@ mod control;
 mod gpsd;
 mod health;
 mod receiver;
+mod receiver_summary;
 mod service_cli;
 mod session_resources;
 mod session_runtime;
@@ -999,8 +1000,12 @@ async fn filter_task<W: Write, O: Write>(
             if diagnostics_invalid {
                 value["diagnostics_invalid"] = serde_json::json!(true);
             }
+            control.set_receiver_summary(&value, diagnostics.as_deref());
             observation::write_json(&mut output, &value)?;
             continue;
+        }
+        if let ScanEvent::BleSourceStatus(ref value) = event {
+            control.set_receiver_summary(value, None);
         }
         if let ScanEvent::BleSourceStatus(ref value)
         | ScanEvent::WifiReplayStatus(ref value)
@@ -3203,6 +3208,81 @@ mod tests {
         })
         .await;
     }
+    #[tokio::test]
+    async fn capture_summary_tracks_processed_source_without_changing_records() {
+        crate::test_support::manual_time(async {
+            let root = ScanControl::new(true);
+            let child = root.fork_receiver("fixture".into(), serde_json::json!({}));
+            let (tx, rx) = mpsc::channel(32);
+            let producer = tokio::spawn(async move {
+                for sequence in 0..600 {
+                    tx.send(ScanEvent::Sourced {
+                        identity: session_runtime::EventSource::fixture("fixture", sequence),
+                        control: child.clone(),
+                        event: Box::new(ScanEvent::BleSourceStatus(serde_json::json!({
+                            "type":"ble_source_status", "state":"running", "packets":sequence,
+                            "host_dropped_packets":0, "generation":0, "reconnect_attempts":0,
+                        }))),
+                    })
+                    .await
+                    .unwrap();
+                }
+                // External serial/replay payloads cannot impersonate trusted source metrics.
+                let spoof = serde_json::json!({"type":"ble_source_status","packets":9999});
+                for event in [
+                    ScanEvent::FirmwareStatus(spoof.clone()),
+                    ScanEvent::WifiReplayStatus(spoof),
+                ] {
+                    tx.send(ScanEvent::Sourced {
+                        identity: session_runtime::EventSource::fixture("fixture", 600),
+                        control: child.clone(),
+                        event: Box::new(event),
+                    })
+                    .await
+                    .unwrap();
+                }
+            });
+            let output = RecordingWriter::default();
+            filter_task(
+                rx,
+                Arc::new(Mutex::new(FilterConfig::new())),
+                Arc::new(MacIndex::from_defaults()),
+                tokio::time::Instant::now().into_std(),
+                WigleWriter::new(io::sink()).unwrap(),
+                output.clone(),
+                root.clone(),
+            )
+            .await
+            .unwrap();
+            producer.await.unwrap();
+            assert_eq!(root.receiver_summaries()["fixture"]["packets"], 599);
+            let bytes = output.bytes.lock().unwrap().clone();
+            let records: Vec<serde_json::Value> = String::from_utf8(bytes)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(
+                records
+                    .iter()
+                    .filter(|v| v["type"] == "ble_source_status")
+                    .count(),
+                602
+            );
+            assert_eq!(
+                records
+                    .iter()
+                    .filter(|v| v["type"] == "scanner_health")
+                    .count(),
+                1
+            );
+            assert!(records
+                .iter()
+                .all(|v| v.get("receiver_summaries").is_none()));
+        })
+        .await;
+    }
+
     #[tokio::test]
     async fn external_signal_estimates_preserve_provenance_and_never_enter_csv() {
         crate::test_support::manual_time(async {

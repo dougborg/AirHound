@@ -110,6 +110,23 @@ The `capture` method accepts a typed `action`:
 | `pause` / `resume` | `run_id` | Requested state, acknowledged after its database transaction |
 | `finish` | `run_id` | Terminal result after receiver cleanup and recording commit |
 
+Active capture results include `receiver_health` and an additive
+`receiver_summaries` object keyed by configured source ID. Completed/failed
+results retain both fields inside `last` (and directly in the Finish result).
+Each summary is the last processed `external_scanner_status` or
+`ble_source_status` projection: fixed state labels, unsigned counters, and
+backend-validated companion diagnostics. It excludes raw observations, device
+identifiers and arbitrary helper text. Summary updates do not add stored records.
+
+A present empty object means summary support with no reports yet. Older services
+omit the field, allowing clients to fall back to bounded history queries. Clients
+must not replay observation history for receiver metrics when this field is
+present, and must clear cached summaries when the run changes. Each projection
+is capped at 4 KiB, with at most 16 configured receivers. Other existing response
+fields still count toward the API's 1 MiB frame limit. Snapshots describe processed
+status reports, not instantaneous radio state or proof of successful cleanup.
+Terminal snapshots survive Finish in service memory only, not service restart.
+
 For example, the start command inside a framed request is:
 
 ```json
