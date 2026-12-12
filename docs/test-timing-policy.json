@@ -4767,6 +4767,26 @@
       "reason": "External scanner lifecycle tests use manual_time. Actual child hello/ACK/output/exit events drive successful paths; registered hello/stop TimerWitness deadlines are explicitly advanced for failure. Other state/cleanup bounds remain frozen during real child work, bounded by the separate wall hang watchdog. No real-time successful admission or shutdown criterion.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Independent reviewer approved extraction of the pure capture/shutdown result combiner; all existing clock/deadline expressions and their deterministic test ownership are unchanged. Independent composition review of dd4a2ec on main 17a2791 by deterministic_audit: preserved exclusive MCU deadline and causal/frozen-time test semantics; reviewed exact 10-remove/12-add policy delta with unchanged baseline."
+    },
+    "59ecd7300afced94c97a5e8cc034bfd0f5880de5b6af07e630bcb76d2ec47d8d": {
+      "path": "hostd/src/main.rs",
+      "scope": "capture_summary_tracks_processed_source_without_changing_records",
+      "rule": "clock-read",
+      "context_sha256": "11da34ca2b5943ca244b65a8b1a45fc78c12cedf4ae6f4e1d4f6098406363536",
+      "category": "virtual-time",
+      "reason": "The test holds manual_time and derives the filter metadata origin from the paused Tokio clock converted to stdInstant. Assertions inspect source summaries and exact record counts, not real elapsed time or clock proximity.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root requested this virtual-clock origin and independent reviewer resume_381_review approved the exact test context on 2026-12-12."
+    },
+    "635f63a21978a31cb9e793f4358fd951f0bdbc090a4e2fad10a278ed9c093286": {
+      "path": "hostd/src/main.rs",
+      "scope": "capture_summary_tracks_processed_source_without_changing_records",
+      "rule": "clock-reference",
+      "context_sha256": "11da34ca2b5943ca244b65a8b1a45fc78c12cedf4ae6f4e1d4f6098406363536",
+      "category": "virtual-time",
+      "reason": "The test holds manual_time and derives the filter metadata origin from the paused Tokio clock converted to stdInstant. Assertions inspect source summaries and exact record counts, not real elapsed time or clock proximity.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Root requested this virtual-clock origin and independent reviewer resume_381_review approved the exact test context on 2026-12-12."
     }
   },
   "migration_baseline": {

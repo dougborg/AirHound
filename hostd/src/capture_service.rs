@@ -376,7 +376,7 @@ impl Active {
     }
 
     fn status(&self) -> Value {
-        json!({"active":true,"run_id":self.id,"state":if self.control.load(Ordering::Relaxed) { "recording" } else { "paused" },"receiver_health":self.control.health_message()})
+        json!({"active":true,"run_id":self.id,"state":if self.control.load(Ordering::Relaxed) { "recording" } else { "paused" },"receiver_health":self.control.health_message(),"receiver_summaries":self.control.receiver_summaries()})
     }
     async fn transition(&self, paused: bool) -> io::Result<Value> {
         if self.control.load(Ordering::Relaxed) != !paused {
@@ -399,13 +399,22 @@ impl Active {
             .await
             .map_err(io::Error::other)
             .and_then(|result| result);
-        match result {
-            Ok(()) => json!({"active":false,"run_id":self.id,"state":"finished"}),
-            Err(error) => {
-                json!({"active":false,"run_id":self.id,"state":"failed","error":error.to_string()})
-            }
+        terminal_status(&self.id, &self.control, result)
+    }
+}
+
+fn terminal_status(id: &str, control: &ScanControl, result: io::Result<()>) -> Value {
+    let mut value = json!({"active":false,"run_id":id,
+        "receiver_health":control.health_message(),
+        "receiver_summaries":control.receiver_summaries()});
+    match result {
+        Ok(()) => value["state"] = json!("finished"),
+        Err(error) => {
+            value["state"] = json!("failed");
+            value["error"] = json!(error.to_string());
         }
     }
+    value
 }
 async fn start(
     database: PathBuf,
@@ -542,6 +551,62 @@ mod tests {
         atomic::{AtomicBool, AtomicU64},
         Arc,
     };
+    #[test]
+    fn terminal_metrics_are_frozen_for_finished_and_failed_runs_with_bounded_wire_size() {
+        for failed in [false, true] {
+            let control = ScanControl::new(true);
+            let mut sources = Vec::new();
+            for index in 0..16 {
+                let child = control.fork_receiver(format!("source-{index}"), json!({}));
+                child.set_receiver_summary(&json!({"type":"external_scanner_status",
+                    "host_dropped_observations":u64::MAX, "producer_dropped_observations":u64::MAX,
+                    "reconnect_attempts":u64::MAX, "diagnostics_v1":serde_json::from_str::<Value>(include_str!("../tests/fixtures/external-diagnostics-v1.json")).unwrap()}), Some(&serde_json::from_str(include_str!("../tests/fixtures/external-diagnostics-v1.json")).unwrap()));
+                child.finish_receiver(crate::health::Scanner::Wifi, failed);
+                sources.push(child);
+            }
+            let terminal = terminal_status(
+                "old-run",
+                &control,
+                if failed {
+                    Err(io::Error::other("fixture failure"))
+                } else {
+                    Ok(())
+                },
+            );
+            assert_eq!(terminal["run_id"], "old-run");
+            assert_eq!(
+                terminal["state"],
+                if failed { "failed" } else { "finished" }
+            );
+            assert_eq!(
+                terminal["receiver_health"]["receivers"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                16
+            );
+            assert_eq!(
+                terminal["receiver_summaries"].as_object().unwrap().len(),
+                16
+            );
+            assert!(
+                serde_json::to_vec(&terminal).unwrap().len() < airhound_api::MAX_FRAME_BYTES / 4
+            );
+            sources[0].set_receiver_summary(
+                &json!({"type":"external_scanner_status", "host_dropped_observations":0}),
+                None,
+            );
+            assert_eq!(
+                terminal["receiver_summaries"]["source-0"]["host_dropped_observations"],
+                u64::MAX
+            );
+            let next = ScanControl::new(true);
+            next.fork_receiver("source-0".into(), json!({}));
+            let fresh = terminal_status("new-run", &next, Ok(()));
+            assert_eq!(fresh["receiver_summaries"], json!({}));
+        }
+    }
+
     static NEXT: AtomicU64 = AtomicU64::new(0);
     struct Fixture(PathBuf);
     impl Fixture {
@@ -726,6 +791,8 @@ mod tests {
             let completed=handle.request(Action::AwaitCompletion).await.unwrap();
             assert_eq!(completed["active"],false);
             assert_eq!(completed["last"]["state"],"finished");
+            assert!(completed["last"]["receiver_health"].is_object());
+            assert_eq!(completed["last"]["receiver_summaries"], json!({}));
             handle.request(Action::Shutdown).await.unwrap();
             actor.await.unwrap().unwrap();
             let reader = storage::Reader::open(&fixture.path()).unwrap();
