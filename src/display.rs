@@ -140,6 +140,10 @@ pub async fn display_task(
     loop {
         Timer::after(Duration::from_millis(500)).await;
         // Snapshot/locks and each complete SPI row return before every yield.
+        #[cfg(feature = "m5-retained-progress")]
+        crate::progress_diagnostic::mark(airhound::retained_progress::Task::Display, 2);
         display_render::draw_status_cooperative(&mut display, &status_snapshot()).await;
+        #[cfg(feature = "m5-retained-progress")]
+        crate::progress_diagnostic::mark(airhound::retained_progress::Task::Display, 3);
     }
 }

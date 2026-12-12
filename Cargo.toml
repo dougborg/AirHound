@@ -16,6 +16,9 @@ bench = false
 default = ["xiao"]
 # Experimental instrumentation only; never enabled by a board default.
 uart-integrity-diagnostic = []
+# Experimental M5 liveness evidence; never enabled by a board default.
+m5-retained-progress = []
+m5-retained-progress-selftest = ["m5-retained-progress"]
 
 # Non-chip-specific firmware deps (enabled by chip features)
 firmware = [
