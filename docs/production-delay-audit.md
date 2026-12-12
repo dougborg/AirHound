@@ -47,6 +47,13 @@ The broader review also identifies finite retry/backoff (serial, BLE, GPS,
 Rayhunter, USB and SQLite contention), periodic durability/health work, RF channel
 dwell, GPIO sampling/debounce, buzzer duration and display/reset sequencing.
 These require their own policy or hardware rationale, not mechanical deletion.
+The opt-in M5 retained-progress diagnostic deliberately feeds its independent
+hardware watchdog every 1 second against a 10-second hardware deadline. This is
+a liveness observation policy, not a readiness delay or a freeze fix. Its separate
+selftest's 100ms release qualification and 1-second held chord are physical
+arming/debounce policy; model tests inject timestamps and never sleep. Hardware
+expiry/retention acceptance is separate in the
+[diagnostic runbook](m5-retained-progress-diagnostic.md).
 Flipper bridge/diagnostic polling and ALFA paused-command polling remain event
 multiplexing candidates. Flipper callback teardown must wait for actual callback
 return; replacing that wait with a timeout must not free a live context.

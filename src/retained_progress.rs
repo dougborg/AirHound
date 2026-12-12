@@ -89,15 +89,10 @@ pub fn initialize(words: &mut [u32; WORDS], revision: &str, dirty: &str, selftes
 /// Explicit physical selftest arming, unarmed on EVERY boot. Requires stable
 /// release, then both buttons held for 1s, then stable release. A partial chord
 /// aborts arming. No retained state can trigger this gesture.
+#[derive(Default)]
 pub struct Gesture {
     state: u8,
     since: u64,
-}
-
-impl Default for Gesture {
-    fn default() -> Self {
-        Self { state: 0, since: 0 }
-    }
 }
 
 impl Gesture {
