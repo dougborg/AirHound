@@ -26,6 +26,10 @@ mod memory;
 mod psram_output;
 #[cfg(feature = "m5stickc")]
 mod serial_console;
+#[cfg(all(feature = "m5-retained-progress", not(feature = "m5stickc")))]
+compile_error!("m5-retained-progress requires m5stickc");
+#[cfg(feature = "m5-retained-progress")]
+mod progress_diagnostic;
 
 // Re-export library modules so binary submodules (display, buzzer) can use crate::*
 pub(crate) use airhound::{
@@ -356,6 +360,8 @@ async fn main(spawner: embassy_executor::Spawner) {
 
     #[cfg(feature = "m5stickc")]
     serial_console::report_boot_evidence();
+    #[cfg(feature = "m5-retained-progress")]
+    let progress_ready = progress_diagnostic::boot();
 
     #[cfg(feature = "m5stickc")]
     memory::init(peripherals.PSRAM);
@@ -471,6 +477,14 @@ async fn main(spawner: embassy_executor::Spawner) {
         log::warn!("Display unavailable; continuing without UI");
     }
     log::info!("Capture consumers ready: ms={}", Instant::now().as_millis());
+    #[cfg(feature = "m5-retained-progress")]
+    if progress_ready {
+        spawner
+            .spawn(progress_diagnostic::feeder(
+                TimerGroup::new(peripherals.TIMG1).wdt,
+            ))
+            .unwrap();
+    }
 
     // ── BLE radio initialization ───────────────────────────────────────
     // BLE must be initialized BEFORE WiFi for coexistence to work
@@ -798,9 +812,15 @@ async fn filter_task() {
     loop {
         // Yield before acquiring an event: buffers must not live across this await.
         embassy_futures::yield_now().await;
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Filter, 1);
         let event = scan_rx.receive().await;
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Filter, 2);
 
         if !SCANNING.load(Ordering::Relaxed) {
+            #[cfg(feature = "m5-retained-progress")]
+            progress_diagnostic::mark(airhound::retained_progress::Task::Filter, 3);
             continue;
         }
 
@@ -848,6 +868,8 @@ async fn filter_task() {
                 );
             }
         }
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Filter, 3);
     }
 }
 
@@ -1190,6 +1212,8 @@ async fn output_serial_task(mut uart: esp_hal::uart::UartTx<'static, esp_hal::Bl
             }
             checkpoint_due = false;
         }
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Uart, 1);
         let Some(mut line) = pool.receive(|| Instant::now().as_micros()).await else {
             break;
         };
@@ -1201,6 +1225,8 @@ async fn output_serial_task(mut uart: esp_hal::uart::UartTx<'static, esp_hal::Bl
             embassy_futures::yield_now().await;
             continue;
         }
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Uart, 2);
         let result = line
             .write_cooperative(
                 |chunk, offset| {
@@ -1216,6 +1242,8 @@ async fn output_serial_task(mut uart: esp_hal::uart::UartTx<'static, esp_hal::Bl
                 |gap| pool.poll_gap(gap),
             )
             .await;
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Uart, 3);
         if result != UartOutcome::Sent {
             serial_console::increment(&serial_console::WRITE_ERRORS);
         }
@@ -1460,8 +1488,16 @@ async fn button_task(
     let mut front = airhound::buttons::Button::new(a.is_low(), now);
     let mut side = airhound::buttons::Button::new(b.is_low(), now);
     log::info!("Buttons ready: A=overview/details B=sound");
+    #[cfg(feature = "m5-retained-progress-selftest")]
+    let mut selftest = airhound::retained_progress::Gesture::default();
     loop {
         let now = embassy_time::Instant::now().as_millis();
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Button, 2);
+        #[cfg(feature = "m5-retained-progress-selftest")]
+        if progress_diagnostic::selftest_ready() && selftest.update(a.is_low(), b.is_low(), now) {
+            progress_diagnostic::intentional_stall();
+        }
         if front.update(a.is_low(), now) {
             let details = !UI_DETAILS.fetch_xor(true, Ordering::Relaxed);
             log::info!(
@@ -1473,6 +1509,8 @@ async fn button_task(
             let sound = !BUZZER_ENABLED.fetch_xor(true, Ordering::Relaxed);
             log::info!("Button B: sound={}", sound);
         }
+        #[cfg(feature = "m5-retained-progress")]
+        progress_diagnostic::mark(airhound::retained_progress::Task::Button, 3);
         embassy_time::Timer::after(embassy_time::Duration::from_millis(20)).await;
     }
 }

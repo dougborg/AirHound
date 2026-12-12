@@ -39,6 +39,8 @@ pub mod odid;
 pub mod output_pool;
 pub mod protocol;
 pub mod proximity;
+#[cfg(any(feature = "m5-retained-progress", test))]
+pub mod retained_progress;
 pub mod rules;
 pub mod scanner;
 pub mod serial_output;
