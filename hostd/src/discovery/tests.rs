@@ -207,17 +207,23 @@ fn composite_serial_roles_and_multiple_alfa_devices_are_not_auto_selected() {
 }
 
 #[test]
-fn ordered_mt76_devices_are_unverified_and_cannot_activate_old_helper() {
+fn ordered_mt76_devices_are_unsupported_and_cannot_activate_old_helper() {
     for (vid, pid) in [(0x0e8d, 0x7961), (0x0846, 0x9072)] {
         for platform in ["macos", "linux"] {
             let candidates = classify(&raw(vid, pid), platform, &Options::default());
             assert_eq!(candidates.len(), 1);
             let c = &candidates[0];
             assert_eq!(c.kind, "mt76_wifi");
-            assert_eq!(c.state, "unverified");
-            assert_eq!(c.support, "experimental");
+            assert_eq!(c.state, "unsupported");
+            assert_eq!(c.support, "research");
+            assert_eq!(
+                c.support_issue,
+                Some("https://github.com/dougborg/AirHound/issues/235")
+            );
+            assert!(!c.evidence.is_empty());
             assert!(c.configuration_hint.is_none());
             assert_eq!(c.capabilities["scope"], "unknown");
+            assert_eq!(c.requirements[0].name, "airhound_backend");
             assert_eq!(c.requirements[0].state, "unsupported");
         }
     }
