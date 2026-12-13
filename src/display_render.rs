@@ -289,6 +289,42 @@ pub async fn draw_status_cooperative(
     }
 }
 
+/// Selftest-only notice, with checked writes and cooperative band boundaries.
+/// Completion means the driver accepted all writes, not physical panel proof.
+/// No allocation, framebuffer, formatting buffer, delay, or recovery claim.
+#[cfg(any(feature = "m5-retained-progress-selftest", test))]
+pub async fn draw_watchdog_notice<D: DrawTarget<Color = Rgb565>>(
+    display: &mut D,
+) -> Result<(), D::Error> {
+    for y in (0..H).step_by(ROW_H as usize) {
+        Rectangle::new(
+            Point::new(0, y),
+            Size::new(W as u32, (H - y).min(ROW_H) as u32),
+        )
+        .into_styled(PrimitiveStyle::with_fill(BG))
+        .draw(display)?;
+        embassy_futures::yield_now().await;
+    }
+    let style = MonoTextStyle::new(&FONT_6X10, ACCENT);
+    Text::with_alignment(
+        "Watchdog test",
+        Point::new(W / 2, 59),
+        style,
+        embedded_graphics::text::Alignment::Center,
+    )
+    .draw(display)?;
+    embassy_futures::yield_now().await;
+    let style = MonoTextStyle::new(&FONT_6X10, FG);
+    Text::with_alignment(
+        "Rebooting...",
+        Point::new(W / 2, 80),
+        style,
+        embedded_graphics::text::Alignment::Center,
+    )
+    .draw(display)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +374,93 @@ mod tests {
             Ok(())
         }
     }
+    struct NoticeCanvas {
+        canvas: Canvas,
+        calls: usize,
+        fail_at: Option<usize>,
+    }
+    impl OriginDimensions for NoticeCanvas {
+        fn size(&self) -> Size {
+            self.canvas.size()
+        }
+    }
+    impl DrawTarget for NoticeCanvas {
+        type Color = Rgb565;
+        type Error = ();
+        fn draw_iter<I: IntoIterator<Item = Pixel<Rgb565>>>(
+            &mut self,
+            pixels: I,
+        ) -> Result<(), ()> {
+            self.calls += 1;
+            if self.fail_at == Some(self.calls) {
+                return Err(());
+            }
+            let pixels: Vec<_> = pixels.into_iter().collect();
+            assert!(pixels
+                .iter()
+                .all(|Pixel(p, _)| (0..W).contains(&p.x) && (0..H).contains(&p.y)));
+            self.canvas.draw_iter(pixels).unwrap();
+            Ok(())
+        }
+    }
+    #[test]
+    fn watchdog_notice_yields_and_acknowledges_only_complete_checked_pixels() {
+        let mut display = NoticeCanvas {
+            canvas: Canvas::new(),
+            calls: 0,
+            fail_at: None,
+        };
+        let notice = crate::retained_progress::RebootNotice::new();
+        assert!(notice.request());
+        assert!(notice.take());
+        let mut cx = Context::from_waker(Waker::noop());
+        {
+            let mut future = pin!(draw_watchdog_notice(&mut display));
+            for _ in 0..11 {
+                assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
+                assert!(!notice.rendered());
+            }
+            assert!(matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+        }
+        notice.complete(true);
+        assert!(notice.rendered());
+        let mut expected = Canvas::new();
+        expected.clear(BG).unwrap();
+        Text::with_alignment(
+            "Watchdog test",
+            Point::new(W / 2, 59),
+            MonoTextStyle::new(&FONT_6X10, ACCENT),
+            embedded_graphics::text::Alignment::Center,
+        )
+        .draw(&mut expected)
+        .unwrap();
+        Text::with_alignment(
+            "Rebooting...",
+            Point::new(W / 2, 80),
+            MonoTextStyle::new(&FONT_6X10, FG),
+            embedded_graphics::text::Alignment::Center,
+        )
+        .draw(&mut expected)
+        .unwrap();
+        assert_eq!(*display.canvas.pixels.borrow(), *expected.pixels.borrow());
+        // Inject failure at every actual draw operation, including final text.
+        for fail_at in 1..=display.calls {
+            let mut failing = NoticeCanvas {
+                canvas: Canvas::new(),
+                calls: 0,
+                fail_at: Some(fail_at),
+            };
+            let n = crate::retained_progress::RebootNotice::new();
+            assert!(n.request());
+            assert!(n.take());
+            let result = embassy_futures::block_on(draw_watchdog_notice(&mut failing));
+            n.complete(result.is_ok());
+            assert!(result.is_err());
+            assert!(!n.rendered());
+            assert!(!n.request());
+        }
+    }
+
     fn status(details: bool) -> Status {
         Status {
             scanning: true,

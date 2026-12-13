@@ -72,8 +72,21 @@ hardware authorization.
    qualified hold is allowed. No held-at-boot input can trigger without a fresh
    stable full release first. Single-button presses and brief chords cannot
    qualify the gesture.
-3. The code writes the known `SELFTEST` marker then spins without yielding.
-   Expect hardware recovery within the configured timeout from the last feed.
+3. After accepting the gesture, the display owner paints centered ASCII
+   `Watchdog test` / `Rebooting...`. Checked writes yield between bounded bands;
+   the normal button poll loop and feeder continue during this handoff. Only
+   after every write succeeds does the button task write the known `SELFTEST`
+   marker and spin without yielding. The display then preserves the notice.
+   Display initialization or write failure consumes the attempt without a
+   deliberate stall; no acknowledgment also cannot authorize a deliberate stall.
+   Do not retry the gesture. Driver completion is not proof the physical panel
+   displayed the pixels. Record whether the notice was actually visible, then
+   require the independent reset/retention evidence below. Expect hardware
+   recovery within the configured timeout from the last feed, not from the
+   original button press. This notice is selftest-only: default and ordinary
+   diagnostic builds do not display it or accept a stall gesture. Historical
+   `e9957af` artifacts have no visible acknowledgment and must not be evaluated
+   against this new requirement.
 4. Require a complete boot log with MWDT1 global/core reset (ESP32 cause 0x08),
    `Progress evidence: valid=true selftest=true`, same full clean revision and
    selftest mode, plausible slots, and no further reset without another fresh
@@ -98,7 +111,12 @@ runs. An independent ISR heartbeat would be a separate scoped experiment.
 publication cuts/consume-once, malformed/corrupt static metadata, full revision
 parsing, disabled readiness for unknown metadata, counter wrap, held-at-boot,
 partial chord, bounce, sequential release and once-only gesture. They do not
-prove hardware expiry, physical retention or RF behavior.
+prove hardware expiry, physical retention or RF behavior. The notice handshake
+has injected state-transition tests for unrequested completion, single use, and
+initialization/render failure. Pixel tests compare the centered notice, check
+in-bounds drawing and cooperative pending points, and inject failure at every
+draw operation; none use elapsed clock time. The notice makes no recovery-success
+claim on restart: reset cause and retained evidence still determine acceptance.
 
 Build default M5, diagnostic, and selftest from the same clean source. Compare
 ELF section sizes/symbols/link maps with default off; disabled builds must contain

@@ -85,6 +85,8 @@ pub async fn display_task(
         Ok(spi) => spi.with_sck(clk).with_mosi(mosi),
         Err(e) => {
             log::error!("SPI init failed: {:?}", e);
+            #[cfg(feature = "m5-retained-progress-selftest")]
+            crate::progress_diagnostic::REBOOT_NOTICE.complete(false);
             crate::DISPLAY_READY.signal(false);
             return;
         }
@@ -115,6 +117,8 @@ pub async fn display_task(
         Ok(d) => d,
         Err(e) => {
             log::error!("Display init failed: {:?}", e);
+            #[cfg(feature = "m5-retained-progress-selftest")]
+            crate::progress_diagnostic::REBOOT_NOTICE.complete(false);
             crate::DISPLAY_READY.signal(false);
             return;
         }
@@ -139,6 +143,18 @@ pub async fn display_task(
 
     loop {
         Timer::after(Duration::from_millis(500)).await;
+        #[cfg(feature = "m5-retained-progress-selftest")]
+        if crate::progress_diagnostic::REBOOT_NOTICE.take() {
+            let success = display_render::draw_watchdog_notice(&mut display)
+                .await
+                .is_ok();
+            crate::progress_diagnostic::REBOOT_NOTICE.complete(success);
+            if success {
+                // Keep the notice visible. Only the button task enters the
+                // intentional stall; the feeder continues until it does so.
+                core::future::pending::<()>().await;
+            }
+        }
         // Snapshot/locks and each complete SPI row return before every yield.
         #[cfg(feature = "m5-retained-progress")]
         crate::progress_diagnostic::mark(airhound::retained_progress::Task::Display, 2);

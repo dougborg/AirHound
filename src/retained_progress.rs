@@ -369,3 +369,92 @@ mod tests {
         }
     }
 }
+
+/// Single-use display acknowledgment for the diagnostic gesture. No timeouts,
+/// allocation, or extra task. Failed/unavailable display never permits a stall.
+#[cfg(any(feature = "m5-retained-progress-selftest", test))]
+pub struct RebootNotice(core::sync::atomic::AtomicU8);
+
+#[cfg(any(feature = "m5-retained-progress-selftest", test))]
+impl Default for RebootNotice {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(any(feature = "m5-retained-progress-selftest", test))]
+impl RebootNotice {
+    const IDLE: u8 = 0;
+    const REQUESTED: u8 = 1;
+    const DRAWING: u8 = 2;
+    const RENDERED: u8 = 3;
+    const FAILED: u8 = 4;
+
+    pub const fn new() -> Self {
+        Self(core::sync::atomic::AtomicU8::new(Self::IDLE))
+    }
+    pub fn request(&self) -> bool {
+        self.transition(Self::IDLE, Self::REQUESTED)
+    }
+    pub fn take(&self) -> bool {
+        self.transition(Self::REQUESTED, Self::DRAWING)
+    }
+    pub fn complete(&self, success: bool) {
+        if success {
+            // A spurious success without an owned draw cannot authorize stall.
+            self.transition(Self::DRAWING, Self::RENDERED);
+        } else {
+            self.0
+                .store(Self::FAILED, core::sync::atomic::Ordering::Release);
+        }
+    }
+    pub fn rendered(&self) -> bool {
+        self.0.load(core::sync::atomic::Ordering::Acquire) == Self::RENDERED
+    }
+    fn transition(&self, from: u8, to: u8) -> bool {
+        self.0
+            .compare_exchange(
+                from,
+                to,
+                core::sync::atomic::Ordering::AcqRel,
+                core::sync::atomic::Ordering::Acquire,
+            )
+            .is_ok()
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::RebootNotice;
+    #[test]
+    fn requires_owned_completed_draw_and_never_rearms() {
+        let n = RebootNotice::new();
+        n.complete(true);
+        assert!(!n.rendered());
+        assert!(!n.take());
+        assert!(n.request());
+        assert!(!n.request());
+        assert!(!n.rendered());
+        assert!(n.take());
+        assert!(!n.take());
+        assert!(!n.rendered());
+        n.complete(true);
+        assert!(n.rendered());
+        assert!(!n.request());
+    }
+    #[test]
+    fn init_or_render_failure_never_permits_stall_or_retry() {
+        for during_render in [false, true] {
+            let n = RebootNotice::new();
+            if during_render {
+                assert!(n.request());
+                assert!(n.take());
+            }
+            n.complete(false);
+            n.complete(true);
+            assert!(!n.rendered());
+            assert!(!n.request());
+            assert!(!n.take());
+        }
+    }
+}
