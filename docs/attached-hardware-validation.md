@@ -7,59 +7,96 @@ The remaining integration work is tracked in [#269](https://github.com/dougborg/
 
 ## Current hardware checkpoint — 2026-12-12
 
-These updates supersede the December 10 installation and readiness statements
-below. The earlier measurements remain historical evidence, not renewed acceptance.
+This checkpoint supersedes installation/readiness claims in the historical
+sections below. Each result applies to its stated build and test scope.
 
-- **Installed app/backend:** the December 11 backend-only rollout installed
-  `2bb7335`, preserving GUI `0ba7294`, resources and receiver helpers. Deep/strict
-  signature verification passed and the previous app remains retained. Subsequent
-  backend checks reported idle capture and no pending storage recovery.
-- **Saved-recording API:** read-only installed-service queries on a failed recording
-  reported as containing about 24.9 million records returned four ordered, disjoint
-  eight-record pages, covering early and late cursors. An empty query after the
-  terminal page confirmed the tail. This checks bounded page/cursor behavior, not
-  full-dataset integrity or actual-window GUI rendering. Identity was anchored to
-  metadata, the scoped request and server filtering, not echoed by the records
-  response. No direct database access or full observation scan was performed.
-- **CatSniffer:** it reappeared, and an authorized bounded query reported Sniffle
-  1.11.0/API 0 compatibility. A separate refreshed profile retained the original
-  configuration and current binding metadata. The original profile was preserved.
-  The refreshed binding still requires physical identity review. Protocol response
-  and endpoint presence do not establish physical authentication or RF reception.
-- **M5 freeze recurrence:** on December 11, unresponsive buttons/frozen uptime
-  coincided with a 30-second passive observation containing zero bytes. One
-  authorized reset restored output: a 60-second observation retained 11,592 BLE
-  and 197 WiFi records, with 184 matching complete CRC blocks. Prefix/tail data
-  remained outside that verification and whole-stream acceptance stayed false.
-  The user confirmed button recovery. The reported dirty firmware revision was
-  not an independently verified binary. The ChipPowerOn reset path clears the
-  pinned HAL's retained RTC evidence, so a false fatal marker is inconclusive.
-- **Completed December 12 trials 001–003:** these remain unqualified for intentional
-  stall/expiry/retention acceptance. Trial 001 lacked its one-time readiness
-  warning and recorded a log drop. No gesture was requested. Trial 002 had
-  readiness receipts, but feeder progress and uptime continued after the attempted
-  gesture, establishing that the intentional stall was not entered. Trial 003
-  had no confirmed gesture within its bounded capture window. The later user
-  attempt occurred after default firmware was restored. After trial 002, the user
-  confirmed responsive buttons and advancing uptime on the restored default. At
-  the end of trial 003, known default `a8a113b` was restored with digest verification
-  and bounded normal output, and the user confirmed responsive buttons. These
-  checks do not establish durable freeze resolution. A separately prepared trial
-  004 is outside this checkpoint.
-- **Merged source:** [#381](https://github.com/dougborg/AirHound/pull/381) is merged
-  as `4122205`. [#397](https://github.com/dougborg/AirHound/pull/397) is merged as
-  `e4ef6cb`. UART integrity and retained-progress/watchdog diagnostics remain
-  experimental and default off. The latter adds repeatable readiness receipts
-  and a gesture tolerant of press skew/bounce, with deterministic tests and the
-  unchanged memory gate. Source integration does not establish watchdog expiry,
-  retained-marker recovery, runtime stack high-water or RF/endurance acceptance.
-  See the [diagnostic runbook](m5-retained-progress-diagnostic.md).
+- **Installed build 561:** both GUI and nested backend now report clean merged
+  `0aaa8f0`, including [#404](https://github.com/dougborg/AirHound/pull/404),
+  [#405](https://github.com/dougborg/AirHound/pull/405) and
+  [#407](https://github.com/dougborg/AirHound/pull/407). The reviewed atomic exchange
+  preserved the previous app and receiver helpers. Signature, bundle and helper
+  checks passed. The GUI's **Start Local Service** launched this backend; the
+  reviewed five-source setup loaded and configuration validation passed. Capture
+  was idle with storage recovery clear. Ad-hoc signing can require renewed radio
+  permissions; configuration validation does not establish reception.
+- **Actual GUI capture remains open:** the subsequent lifecycle attempt found
+  one enabled Start button. The accessibility guard rejected an incomplete scan
+  **before dispatching Start**. No recording began; idle state, unchanged setup
+  and released receiver resources were verified. The build 561 GUI still needs a
+  successful Start/Pause/Resume/Finish sequence.
+- **Earlier five-source reception passed on backend `2bb7335`:** native Wi-Fi,
+  native Bluetooth, M5 Wi-Fi/BLE, CatSniffer and the original MT7610U ALFA ran
+  together with managed GPS. Two recordings passed Pause/Resume/Finish and
+  reacquisition, retaining 26,728 and 27,239 observations. Of 53,967 observations,
+  901 lacked a fix at startup; all 27,351 observations after Resume had fresh
+  receiver-location attribution. No observations arrived during the checked
+  settled pauses. Both runs released helpers, serial ports and GPS resources,
+  ended idle/recovery-clear and preserved the saved setup. These were installed
+  **service-controlled** runs, not acceptance of GUI recording controls or the
+  subsequently installed backend. RF loss remains unknown.
+- **ALFA and CatSniffer:** the original ALFA also passed a separate 900-second run
+  and 60-second reopen without a reset. Physical fault recovery and endurance
+  remain open. CatSniffer reported Sniffle 1.11.0/API 0 during bounded identification
+  and produced observations in the combined runs. Refreshed binding metadata
+  preserves the original profile; protocol compatibility and USB metadata are
+  not physical authentication. The AWUS036AXML is a research candidate and lacks a live
+  AirHound backend (see [#235](https://github.com/dougborg/AirHound/issues/235)).
+- **Native Bluetooth permissions:** the first isolated run timed out before macOS
+  completed its permission grant. A retry on the unchanged installation succeeded,
+  followed by combined reception. Build 561 adds startup-stage diagnostics; the
+  older permission result does not prove permissions for the newly signed build.
+- **M5 freeze remains unresolved:** December 11 frozen buttons/uptime coincided
+  with 30 seconds of silent passive UART observation; one reset restored output
+  and user-confirmed buttons. That dirty firmware binary was not independently
+  verified. ChipPowerOn clears the pinned HAL's persistent RTC section, so a false
+  post-reset fatal marker cannot exclude an earlier fatal hook. Healthy combined
+  runs and a later 60-second passive reopen showed advancing output, 1,532 bytes
+  of sampled internal free heap and intermittent HCI admission rejections. They
+  did not capture a healthy-to-frozen transition or establish the cause.
+- **M5 diagnostic trials 001–004 remain unqualified:** trial 001 lacked its
+  one-time readiness warning; no gesture was requested. Trial 002 continued
+  feeding after attempted gestures. Trials 003 and 004 had no confirmed gesture
+  within their observation windows. Trial 004 completed 600 seconds with one
+  boot and advancing readiness reports, then restored the known normal
+  `a8a113b` image with digest verification and 180 seconds of normal streaming.
+  No manual button result is recorded for that final boot. Watchdog expiry,
+  retained-marker recovery and durable freeze resolution are not established.
+  The diagnostics from
+  [#381](https://github.com/dougborg/AirHound/pull/381) and
+  [#397](https://github.com/dougborg/AirHound/pull/397) remain experimental and
+  default off; see the [diagnostic runbook](m5-retained-progress-diagnostic.md).
+- **Build 561 diagnostics passed a synthetic integration check:** the actual
+  installed executable ran in a separate private service/database with a fake
+  ALFA helper. Exit 7 kept the recording failed despite a qualified cleanup
+  acknowledgment, and retained the primary failure diagnostics. A second clean
+  recording with the same source ID finished without stale diagnostics; each
+  retained six records and both helpers/service exited. Production Swift models
+  decoded all four active/terminal snapshots without history paging, displayed
+  primary failure separately and cleared it on the clean run. The first harness
+  attempt timed out waiting for a filesystem event. The rerun passed after
+  adding support for replacement of the SQLite write-ahead log. This tests the backend/model path,
+  not a physical ALFA fault or visible GUI rendering.
+- **Saved history and presentation:** build 561 read-only queries confirmed the
+  existing failed run's 24,905,324-record count. Four bounded eight-record pages
+  matched the earlier decoded results, with the same empty tail. No full scan,
+  copy or direct database access was used. Earlier visible GUI paging on the
+  previous installation showed pages 1–360, 361–603 and 1–360. Separately, offscreen
+  AppKit replay using exact `0aaa8f0` sources and 12 saved pages (2,947 records)
+  preserved selection, displayed IDs and viewport across window eviction;
+  explicit Follow advanced to the latest IDs and cleared an expired selection.
+  This does not establish build 561 visible-window browsing, live-update selection
+  behavior or full-dataset integrity.
 
-No new ALFA reception qualification supersedes the earlier bounded warm trial.
-Full-rig GUI recording, repeat lifecycle/recovery and WiGLE acceptance remain open.
-The supporting rollout, readiness and trial receipts are retained locally. Raw
-captures, device identifiers and recording identifiers are not published here.
-The following checkpoints describe only their stated dates and builds.
+Direct receiver summaries in build 561 avoid replaying observation pages for
+status. The previous poll could consume at most 250 records/second while the two
+combined runs averaged 387–393 observations/second, including pauses. Terminal
+summaries are service-memory snapshots of the last run; opening an arbitrary
+archived recording does not switch the Capture panel to its receiver history.
+
+Full-rig GUI recording, M5 freeze diagnosis, physical recovery/endurance and WiGLE
+acceptance remain open. Supporting receipts are retained locally; raw captures,
+device identifiers and recording identifiers are not published here. Historical
+sections below describe only their stated dates and builds.
 
 ## Historical hardware checkpoint — 2026-12-10
 
@@ -1171,50 +1208,36 @@ internally unexplained; production readiness timeouts are unchanged.
 
 ## Remaining acceptance
 
-- Verify the complete compatible rig with current native and external receivers,
-  including the updated M5 and Flipper. Native-only reception and GUI control
-  evidence now exists on `d8ad552`/`946d3c0`. Earlier M5 lifecycle success belonged to
-  firmware `0.1.1`; installed `3597e59` retains its strict observer failure with a separately reviewed
-  bounded operational disposition. Subsequent same-boot backend lifecycle and
-  six-receiver saved-evidence checks passed within that experimental scope; actual
-  full-rig GUI controls, physical reconnect and endurance remain open.
-  Preserve earlier BLE, controller-assertion and host-opening failures under
-  [#317](https://github.com/dougborg/AirHound/issues/317),
-  [#320](https://github.com/dougborg/AirHound/issues/320) and
-  [#175](https://github.com/dougborg/AirHound/issues/175).
-- Exercise **Attached receiver rig (USB recovery)** through the native Load, Start Recording
-  and Finish Recording controls. Actual GUI service launch and native observation
-  presentation passed; the earlier native/M5 combined capture used CLI controls
-  against that GUI-launched service, and the latest Flipper combined run used a
-  private service. A GUI-control observer timed out without starting a run
-  when focus moved away; it is not counted as GUI capture acceptance.
-- Preserve the actual native-only two-recording result and manual saved-second-view
-  confirmation. Complete first saved-view proof, bounded-duration procedural
-  checks and live-selection-update acceptance; do not infer full-rig GUI support
-  from the merged #316 model/service regression or native-only runs.
-- Extend combined acceptance to physical unplug/replug, sleep/wake and prolonged
-  load, which remain untested in this assembled build. Synthetic
-  malformed framing, queue overflow, EOF, boot-boundary and pause tests already
-  cover the M5 reader; they do not replace hardware fault injection.
-- Track bounded host burst handling after the eight output drops in
-  [#312](https://github.com/dougborg/AirHound/issues/312); retain the original
-  strict acceptance failure separately from validated watchdog stop completion.
-  Producer completion does not establish physical RF silence. Physical USB
-  removal/re-enumeration remains untested. The accepted external concurrent
-  session does not establish the full native/M5 rig or endurance. The native setup
-  UI from #297 remains included in the current desktop delivery, but its actual
-  capture controls remain unaccepted. Preserve prior failure
-  evidence and do not retry the crashing third-party acquisition path without a
-  reviewed mitigation.
-  A separate bounded BLE management discovery found no advertisement for the
-  known Flipper identity; no BLE connection, authenticated read, pairing request
-  or write occurred. The cached paired application name is not current firmware
-  or management availability evidence.
-- Exercise saved GPS/provider setup through the native UI. Backend session
-  configuration and provenance are implemented and live-tested; location must
-  remain an explicit association and is not evidence of a transmitter location.
-- Keep Nordic/CSR marked recognized but unsupported until implemented and tested.
-  Their recognition must not enable a capture toggle or invent firmware versions.
+- Complete the actual build 561 GUI workflow with the reviewed five-source setup:
+  Start, incoming observations, Pause/Resume, Finish, another recording and saved
+  browsing. Recheck permissions and receiver identity before capture. Preserve
+  the earlier `2bb7335` service-controlled passes and the latest pre-dispatch GUI
+  refusal as separate evidence; do not count them as this GUI acceptance.
+- Diagnose the recurring M5 freeze with a verified retained-evidence path and
+  exact binary provenance. Complete the intentional-stall/watchdog check before
+  relying on it for real freezes. Sampled heap, successful short runs and restored
+  buttons do not close [#175](https://github.com/dougborg/AirHound/issues/175),
+  [#317](https://github.com/dougborg/AirHound/issues/317) or
+  [#320](https://github.com/dougborg/AirHound/issues/320).
+- Verify physical unplug/replug, sleep/wake and prolonged combined load. ALFA's
+  bounded reception/reopen and synthetic failure-retention checks do not establish
+  physical fault recovery. Reported host/producer counters do not measure RF loss.
+- Check visible saved-recording navigation and selection during live updates on
+  the installed GUI. Bounded API pages and offscreen AppKit replay cover narrower
+  paths and do not establish whole-dataset integrity.
+- Retain the earlier Flipper/AWOK results under their specific private builds.
+  The latest five-source rig did not include Flipper; combining it with the current
+  installed rig remains separate work. Preserve [#312](https://github.com/dougborg/AirHound/issues/312)
+  loss/failure evidence and do not retry the crashing third-party acquisition path
+  without a reviewed mitigation. Producer stop completion is not proof of RF silence.
+  The earlier bounded BLE check did not see the known Flipper advertisement.
+  It made no connection, authenticated read, pairing request or write. A cached
+  paired name cannot confirm current management access or firmware.
+- Exercise saved GPS/provider controls through the full native workflow. Receiver
+  location is an explicit association, not transmitter position or synchronized
+  RF time. Keep Orbic experimental. The AWUS036AXML, Nordic and CSR devices
+  lack live integrations. Recognition alone must not enable capture or imply a
+  firmware version. WiGLE acceptance follows rig acceptance.
 
 History-only connection to an absent recording store is tracked separately in
 [#283](https://github.com/dougborg/AirHound/issues/283). Capture-enabled startup
