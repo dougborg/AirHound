@@ -5,7 +5,26 @@ hardware certification. Supported sources still need permissions and correct
 firmware. USB product names alone establish neither firmware nor working reception.
 The remaining integration work is tracked in [#269](https://github.com/dougborg/AirHound/issues/269).
 
-## Current hardware checkpoint — 2026-12-12
+## December 13 follow-up
+
+Build 561 started a five-source recording through the GUI. On the first attempt,
+Wi-Fi addresses were redacted, Bluetooth initialization timed out and the M5
+produced no records while its display was frozen. The operator approved both
+macOS permissions. The M5 restarted during a separate passive serial check.
+The reader did not deliberately reset the device, but opening the port can
+affect control lines. The reset cause is unknown.
+
+On retry, all five sources contributed before Pause and after Resume. The
+settled pause yielded zero observations. Of 13,399 observations before Pause,
+276 lacked a GPS fix during startup. All 15,224 after Resume had fresh fixes.
+The GUI showed the Finish confirmation but automation could not activate it.
+The service API finished the run and released the receivers. Manual confirmation
+and a repeat GUI recording remain open.
+
+A separate [watchdog trial](m5-retained-progress-diagnostic.md) recovered the
+known marker after an intentional stall. The recurring freeze remains open.
+
+## Hardware checkpoint — 2026-12-12
 
 This checkpoint supersedes installation/readiness claims in the historical
 sections below. Each result applies to its stated build and test scope.
@@ -1214,8 +1233,8 @@ internally unexplained; production readiness timeouts are unchanged.
   the earlier `2bb7335` service-controlled passes and the latest pre-dispatch GUI
   refusal as separate evidence; do not count them as this GUI acceptance.
 - Diagnose the recurring M5 freeze with a verified retained-evidence path and
-  exact binary provenance. Complete the intentional-stall/watchdog check before
-  relying on it for real freezes. Sampled heap, successful short runs and restored
+  exact binary provenance. Verify the new reboot notice on hardware and capture
+  a real freeze using the non-selftest diagnostic build. Sampled heap, successful short runs and restored
   buttons do not close [#175](https://github.com/dougborg/AirHound/issues/175),
   [#317](https://github.com/dougborg/AirHound/issues/317) or
   [#320](https://github.com/dougborg/AirHound/issues/320).

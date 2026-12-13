@@ -49,7 +49,23 @@ reset cause is unknown or `ChipPowerOn`. The observed RTS reset reports
 marker after that path says nothing about the previous freeze. Evidence retrieval
 therefore requires the hardware watchdog retention trial below.
 
-## Required isolated hardware acceptance (not yet performed)
+## December 13 hardware result
+
+On the USB-powered M5StickC Plus2, a single A+B gesture on clean selftest
+firmware `e9957af` produced a `CoreMwdt1` reset. The 600-second observation
+captured the baseline boot, advancing feeds, then the recovery boot at 97.6
+seconds from reader start. The retained record matched the firmware revision,
+selftest marker and five populated task slots. Feeding resumed and the operator
+confirmed normal display, advancing uptime and working buttons. The reader
+issued only the initial baseline reset. At 460800 baud it cannot reliably
+observe the 115200-baud ROM log or exclude other power or reset events.
+
+This trial verified recovery from the deliberate stall on that setup. It
+did not identify the intermittent freeze, measure the GPIO4 waveform or
+exercise the new screen notice. The operator initially missed the reboot.
+Record visible acknowledgment separately when testing the updated build.
+
+## Required isolated hardware acceptance
 
 Use a clean committed selftest artifact; record full source revision, feature
 set, compiler, ELF/image SHA256 and exact board/USB power topology. Capture boot
