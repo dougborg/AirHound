@@ -39,7 +39,8 @@ radiotap records do not produce observations. Bad FCS frames remain rejected.
 ## New receiver preparation
 
 Passive inventory recognizes `0e8d:7961` (MT7921U / ALFA AWUS036AXML) and
-`0846:9072` (MT7925U / Netgear A9000) as experimental, unverified candidates.
+`0846:9072` (MT7925U / Netgear A9000) as research candidates.
+Both report `support=research` and `state=unsupported` until AirHound has a live capture backend.
 The ID evidence comes from the pinned [Network-Weather hardware table](https://github.com/Network-Weather/mt76-usb-macos/blob/01189feb42f67bfc6d4c36dbe22ddb82d2fe832a/README.md#supported-hardware).
 Discovery does not claim a USB interface, load firmware or return a working source
 configuration. Neither device has been validated with AirHound.
