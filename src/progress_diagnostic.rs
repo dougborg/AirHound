@@ -115,3 +115,8 @@ pub fn intentional_stall() -> ! {
         core::hint::spin_loop();
     }
 }
+
+// Single-use handshake; the button task keeps polling normally while the
+// display owns a request. No waiter can strand buttons on display failure.
+#[cfg(feature = "m5-retained-progress-selftest")]
+pub static REBOOT_NOTICE: model::RebootNotice = model::RebootNotice::new();

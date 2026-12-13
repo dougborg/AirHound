@@ -4787,6 +4787,26 @@
       "reason": "The test holds manual_time and derives the filter metadata origin from the paused Tokio clock converted to stdInstant. Assertions inspect source summaries and exact record counts, not real elapsed time or clock proximity.",
       "tracking": "https://github.com/dougborg/AirHound/issues/329",
       "review": "Root requested this virtual-clock origin and independent reviewer resume_381_review approved the exact test context on 2026-12-12."
+    },
+    "f7d521cd4146320e06e252c3e3718f19535a58062af1b5613ce4c15ed06e6329": {
+      "path": "src/display_render.rs",
+      "scope": "draw_watchdog_notice",
+      "rule": "delay-or-deadline",
+      "context_sha256": "1fbca3a4f00359c8f6c46edcc8df74720f753b2801f77db71b585e090e7b9765",
+      "category": "causal-event",
+      "reason": "Cooperative yield separates completed display writes without a timer. The deterministic notice test directly polls each pending boundary and requires checked completion before acknowledgment; no elapsed-time assertion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent resume_381_review source review of the selftest-only display handshake and direct-poll/error-injection regression; no sleep or OS-clock assumption."
+    },
+    "790bffaa5c5bb789e31c681cf5b79ec1f726328a2e3d1271e272623c05a58ba4": {
+      "path": "src/display_render.rs",
+      "scope": "draw_watchdog_notice",
+      "rule": "delay-or-deadline",
+      "context_sha256": "1fbca3a4f00359c8f6c46edcc8df74720f753b2801f77db71b585e090e7b9765",
+      "category": "causal-event",
+      "reason": "Cooperative yield separates completed display writes without a timer. The deterministic notice test directly polls each pending boundary and requires checked completion before acknowledgment; no elapsed-time assertion.",
+      "tracking": "https://github.com/dougborg/AirHound/issues/329",
+      "review": "Independent resume_381_review source review of the selftest-only display handshake and direct-poll/error-injection regression; no sleep or OS-clock assumption."
     }
   },
   "migration_baseline": {

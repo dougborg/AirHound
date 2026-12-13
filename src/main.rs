@@ -1500,8 +1500,16 @@ async fn button_task(
         #[cfg(feature = "m5-retained-progress")]
         progress_diagnostic::mark(airhound::retained_progress::Task::Button, 2);
         #[cfg(feature = "m5-retained-progress-selftest")]
-        if progress_diagnostic::selftest_ready() && selftest.update(a.is_low(), b.is_low(), now) {
-            progress_diagnostic::intentional_stall();
+        {
+            if progress_diagnostic::REBOOT_NOTICE.rendered() {
+                progress_diagnostic::intentional_stall();
+            }
+            if progress_diagnostic::selftest_ready() && selftest.update(a.is_low(), b.is_low(), now)
+            {
+                // Display owns SPI. Keep normal button polling until its
+                // checked write completes; errors never commit the marker.
+                progress_diagnostic::REBOOT_NOTICE.request();
+            }
         }
         if front.update(a.is_low(), now) {
             let details = !UI_DETAILS.fetch_xor(true, Ordering::Relaxed);
