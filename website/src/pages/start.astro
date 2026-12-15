@@ -4,7 +4,7 @@ import Site from "../layouts/Site.astro";
 
 <Site
   title="Getting started"
-  description="Choose a desktop CLI, ESP32 detector or external receiver and follow the right AirHound setup guide."
+  description="Choose a desktop app or CLI, ESP32 detector or external receiver and follow the right AirHound setup guide."
 >
   <header class="page-header wrap">
     <h1>Getting started</h1>
@@ -23,8 +23,11 @@ import Site from "../layouts/Site.astro";
     </div>
     <h2 id="desktop">Desktop: macOS or Linux</h2>
     <p>
-      The desktop component is a command-line scanner. The macOS app bundle
-      supplies permission identity; it is not a graphical application.
+      The 0.2.0 desktop packages provide command-line scanning. Their
+      macOS bundle supplies permission identity. The 0.3.0 macOS preview adds
+      a graphical AirHound app for receiver setup, recording controls and saved
+      observations, alongside a separate CLI bundle. Linux remains command-line.
+      Check the release contents before following preview instructions.
     </p>
     <ol>
       <li>
@@ -39,8 +42,10 @@ import Site from "../layouts/Site.astro";
         requires its documented radio/system dependencies.
       </li>
       <li>
-        Run the documented scan command, inspect observations, and choose NDJSON
-        or WiGLE output.{" "}
+        With the 0.3.0 macOS preview, use Capture to configure receivers and
+        record, then open a saved recording in Observations. For published
+        command-line packages, follow the documented scan command and output
+        options.{" "}
         <a href="/reference/docs/desktop-scanner-health/">
           Scanner health guidance
         </a>{" "}
@@ -52,6 +57,14 @@ import Site from "../layouts/Site.astro";
         fix is not the observed device’s location.
       </li>
     </ol>
+    <p>
+      The 0.3.0 preview can export eligible finished or failed recordings as
+      a local WiGLE CSV. Nothing is uploaded automatically. Read the{" "}
+      <a href="/reference/docs/wigle-saved-export/">
+        saved-recording export guide
+      </a>{" "}
+      for retained GPS requirements, supported observations and skip reports.
+    </p>
     <h2 id="firmware">ESP32 firmware: M5 or XIAO</h2>
     <p>
       Confirm the exact board before flashing. M5StickC Plus2 and XIAO ESP32-S3

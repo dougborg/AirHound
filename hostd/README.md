@@ -2,15 +2,23 @@
 
 [Project home](../README.md) · [Documentation index](../docs/README.md) · [Command protocol](../docs/protocol.md)
 
-`airhound-hostd` scans using the host OS, records address-bearing observations in
-WiGLE CSV, and writes NDJSON to stdout. It has a CLI interface; the macOS `.app`
-bundle provides application identity and permission descriptions, not a GUI.
+`airhound-hostd` runs as a command-line scanner or a local recording service.
+The [native macOS app](../apps/macos/README.md) controls the service.
+Both the app and CLI can [export saved recordings to WiGLE CSV](../docs/wigle-saved-export.md).
 
 Preview downloads include macOS Apple Silicon and Linux x86-64 archives. Check
 the [release asset inventory](../docs/release-status.md) for OS/runtime requirements,
 checksum verification, signing limitations, and separate receiver/source packages.
-Extract the archive and run `AirHound.app/Contents/MacOS/airhound-hostd --help`
-on macOS or `bin/airhound-hostd --help` on Linux from a terminal.
+After extraction, use the command for your archive.
+
+| Archive | How to start |
+| --- | --- |
+| macOS with both apps | Open `AirHound.app` for the GUI or run `./AirHoundCLI.app/Contents/MacOS/airhound-hostd --help` in Terminal |
+| macOS 0.2.0 | CLI only. Run `./AirHound.app/Contents/MacOS/airhound-hostd --help` |
+| Linux | Run `./bin/airhound-hostd --help` |
+
+The 0.2.0 release predates saved-recording export. The source build below uses
+the standalone CLI bundle name `hostd/AirHound.app`.
 
 ## Embedded AirHound receivers
 

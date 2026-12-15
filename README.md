@@ -21,7 +21,8 @@ same physical device.
 | --- | --- | --- |
 | Run a portable detector | [ESP32 firmware](docs/firmware.md) | M5StickC Plus2 and XIAO ESP32-S3; [M5 controls](docs/m5-controls.md) |
 | Scan from macOS or Linux | [Desktop CLI](hostd/README.md) | Native BLE/WiFi, WiGLE CSV, NDJSON and optional gpsd location |
-| Control capture and browse recordings on macOS | [Native macOS app](apps/macos/README.md) | Source-built SwiftUI preview; service-owned recording controls, saved setups and live/saved observations |
+| Control capture and browse recordings on macOS | [Native macOS app](apps/macos/README.md) | SwiftUI preview with recording controls, saved setups and live/saved observations |
+| Export a recording locally | [WiGLE CSV](docs/wigle-saved-export.md) | macOS app or desktop CLI, with GPS freshness checks and a summary of skipped records |
 | Control or inspect a running backend | [Shared service and CLI](docs/shared-backend-api.md), [TUI](clients/tui/README.md), [MCP](clients/mcp/README.md) | CLI capture/history commands; TUI and MCP currently expose passive inventory/status/validation |
 | Use an external receiver | [Receivers and drivers](drivers/README.md) | CatSniffer/Sniffle BLE capture and experimental ALFA MT7610U integration |
 | Use Flipper with AWOK Marauder | [Setup and verified test status](docs/flipper-marauder.md) | Stock firmware/GPIO control tested; AirHound live capture integration pending |

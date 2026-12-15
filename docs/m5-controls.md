@@ -7,6 +7,11 @@ The no_std `m5stickc` build supports two local controls:
 | A (front, below the screen) | Switch Overview / Details |
 | B (side) | Mute / enable detection sound |
 
+A+B has no reboot action in the standard firmware. Only the dedicated
+[watchdog self-test build](m5-retained-progress-diagnostic.md) uses that
+gesture to induce a stall. The separate diagnostic build without self-test
+collects progress evidence without enabling the gesture.
+
 The footer names the next action for each button. Sound state appears above it
 and stays synchronized with companion buzzer commands. Settings reset on reboot.
 Changing pages or sound leaves scanning and accumulated counts running.
