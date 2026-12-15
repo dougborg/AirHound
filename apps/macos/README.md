@@ -5,6 +5,11 @@ its durable recordings. The Rust backend owns discovery, scan-plan validation,
 receiver management, detection, alert policy and SQLite storage. Swift presents
 those results through native controls. Linux GUI work remains deferred.
 
+Under **Recordings**, choose **Export WiGLE CSV…** beside a finished or failed
+live recording to save eligible observations locally. The CSV contains device
+identifiers and precise receiver locations. See the [export guide](../../docs/wigle-saved-export.md)
+for eligibility rules and skip reasons. AirHound never uploads the file.
+
 ## Build and run
 
 Use Xcode command-line tools with Swift 5.9 or later, Python 3.11 or later, and stable Rust. From the

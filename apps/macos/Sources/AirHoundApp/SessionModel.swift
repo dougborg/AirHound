@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 final class SessionModel: ObservableObject {
+  let wigleExport = WigleExportModel()
   @Published var socketPath = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/AirHound/control.sock").path
   @Published var connected = false {
@@ -847,6 +848,29 @@ final class SessionModel: ObservableObject {
     hasPresentedWindow = false
   }
 
+  func exportWigle(_ run: StoredRun) {
+    guard connected, let client, run.canExportWigle, !wigleExport.running else { return }
+    let connection = connectionEpoch
+    let notice = NSAlert()
+    notice.messageText = "Export this recording to WiGLE CSV?"
+    notice.informativeText = WigleExport.privacyNotice
+    notice.addButton(withTitle: "Choose Destination…")
+    notice.addButton(withTitle: "Cancel")
+    guard notice.runModal() == .alertFirstButtonReturn else { return }
+    let panel = NSSavePanel()
+    panel.title = "Export WiGLE CSV"
+    panel.nameFieldStringValue = "AirHound-WiGLE.csv"
+    panel.message = "Choose a new filename. Existing files will not be overwritten."
+    guard panel.runModal() == .OK, let url = panel.url, connected else { return }
+    do { try requireCurrent(client, epoch: connection) } catch {
+      self.error = error.localizedDescription
+      return
+    }
+    wigleExport.start(run: run, destination: url) { id, destination in
+      try await client.exportWigle(runID: id, to: destination)
+    }
+  }
+
   func export(to destination: URL? = nil) {
     guard canSubmitAction, let client else { return }
     let connection = connectionEpoch
@@ -942,6 +966,7 @@ final class SessionModel: ObservableObject {
     }
   }
   func disconnect() {
+    wigleExport.cancel()
     connectionEpoch = UUID()
     if let startup = startupTask {
       startupTask = nil

@@ -72,6 +72,20 @@ public struct BackendClient {
       JSONValue.self, from: await request(["export", "--output", destination.path]))
   }
 
+  /// Large saved runs can take hours. This dedicated cancellable client process
+  /// does not occupy the capture-control request path or its short deadline.
+  public func exportWigle(runID: String, to destination: URL) async throws -> WigleExportReport {
+    try WigleExport.validateNewDestination(destination)
+    let bytes = try await process.run(
+      executable: executable,
+      arguments: [
+        "client", "--socket", socket.path, "export-wigle", "--run-id", runID,
+        "--output", destination.path,
+      ],
+      timeout: 6 * 60 * 60, outputLimit: 2 * 1024 * 1024)
+    return try JSONDecoder().decode(WigleExportReport.self, from: bytes)
+  }
+
   private func withConfig(
     _ config: Data, command: [String], configFlag: String = "--session-config"
   ) async throws -> JSONValue {

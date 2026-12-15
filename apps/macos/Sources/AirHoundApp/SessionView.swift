@@ -156,6 +156,11 @@ struct SessionView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                WigleExportButton(
+                  run: run, model: session.wigleExport, connected: session.connected
+                ) {
+                  session.exportWigle(run)
+                }
                 Button("Open") { session.open(run, app: app) }
                   .disabled(!session.canSubmitAction)
               }.padding(.vertical, 4)
@@ -169,6 +174,7 @@ struct SessionView: View {
                       : "Connect to view saved recordings."))
               }
             }
+            WigleExportStatus(model: session.wigleExport)
             if session.nextRun != nil {
               Button("Older Recordings") { session.refreshHistory(more: true) }.disabled(
                 !session.canSubmitAction)
