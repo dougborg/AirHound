@@ -108,7 +108,8 @@ pub fn write(out: &mut impl std::io::Write, message: &BleObservation<'_>) -> std
 
 /// External observations retain signal uncertainty and source capture timestamps.
 /// Identity matching deliberately bypasses the RSSI policy; no estimates enter
-/// the core numeric-RSSI protocol or WiGLE export.
+/// the core numeric-RSSI protocol or live CSV. Saved export applies its own
+/// explicit estimate policy and count.
 pub fn write_external(
     out: &mut impl std::io::Write,
     event: &crate::external_wifi::Beacon,

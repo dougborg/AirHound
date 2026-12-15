@@ -58,7 +58,7 @@ enum ObservationColumn: String, CaseIterable {
     case .name: return "Name"
     case .medium: return "Protocol"
     case .signal: return "Signal (dBm)"
-    case .signalQuality: return "Signal quality"
+    case .signalQuality: return "Calibration"
     case .channel: return "Channel"
     case .receiver: return "Receiver"
     case .match: return "Match"

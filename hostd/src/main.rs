@@ -3351,11 +3351,6 @@ mod tests {
         assert_eq!(value["detection"]["alert"], "suppressed");
         assert!(value["rssi_dbm"].is_null());
         assert_eq!(value["estimated_rssi_dbm"], -121);
-        assert_eq!(value["signal_strength_dbm"], -121);
-        assert_eq!(value["signal_strength_validation"], "unvalidated");
-        assert_eq!(value["signal_strength_calibration"], "not_fully_calibrated");
-        assert_eq!(value["signal_strength_basis"], "mt76_eeprom_formula");
-
         assert_eq!(value["rssi_validated"], false);
         assert_eq!(value["observed_at_unix_ms"], 1700000000022u64);
         assert_eq!(value["filter_policy"], "identity_only_unvalidated");

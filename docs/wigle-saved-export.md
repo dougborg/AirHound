@@ -53,8 +53,15 @@ reports its skips. It is not ready for upload simply because a file exists.
 This path exports `wifi_observation`, address-bearing `ble_observation`, and
 strictly qualified live `ble_packet_observation` records. It requires a valid six-byte hardware
 address (unicast for Wi-Fi; BLE random-address bits are preserved), a reported negative numeric RSSI (excluding the unavailable sentinel),
-and no signal-unavailable or estimated-only flag. CoreBluetooth UUID-only
-records are skipped. ALFA's unvalidated EEPROM estimates remain excluded.
+and available signal. CoreBluetooth UUID-only records are skipped.
+
+For MT7610U observations, saved export also accepts a negative signal estimate
+from the receiver's EEPROM formula when the retained provenance is consistent.
+The report counts those rows in `exported_wifi` and separately in
+`exported_estimated_wifi`. The latter is a subset. The standard CSV has no
+calibration column, so keep the recording to distinguish estimates from
+measurements. The same rules apply to older recordings with the original
+estimate fields. Missing estimates stay missing.
 Unqualified packet-only, raw firmware-protocol, cellular, imported, legacy duplicate match and
 non-observation records are skipped explicitly. It never synthesizes a MAC,
 RSSI, security mode, frequency, or transmitter location.
@@ -91,7 +98,9 @@ CSV had a position.
 
 `FirstSeen` is the stored location association timestamp in UTC, not export
 time or a claimed RF timestamp. Optional altitude remains mean-sea-level meters;
-missing altitude/accuracy remain blank. Wi-Fi frequency is retained explicitly or
+missing altitude/accuracy remain blank. For MT7610U rows the exporter uses the AP's advertised channel when
+available, falls back to the receive channel, and derives the corresponding
+center frequency. Other Wi-Fi rows retain the reported frequency or leave it
 blank when unknown. Unknown security stays blank, never `[OPEN]`.
 
 The [primary WiGLE v1.6 specification](https://api.wigle.net/csvFormat-1_6.html)
@@ -100,6 +109,11 @@ define the metadata pre-header, 14-column order, UTC timestamp and decimal
 Bluetooth manufacturer ID. AirHound reuses its CSV escaping/writer and now writes
 known manufacturer IDs as decimal (also correcting the live CSV writer's prior
 hexadecimal output). No server import acceptance has been claimed or tested.
+
+Export currently writes one row per eligible observation. Several receivers
+can hear the same device at one location. The CSV has no receiver column, and
+time is recorded to the second, so different observations can produce identical
+rows. Keep the original recording for per-receiver comparisons.
 
 The CSV contains wireless identifiers and precise receiver positions. Review
 its contents and the skip report before any separate manual upload.

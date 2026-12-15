@@ -104,7 +104,8 @@ pub fn bssid(text: &str) -> Option<[u8; 6]> {
     (mac != [0; 6] && mac[0] & 1 == 0).then_some(mac)
 }
 
-fn advertised_channel(channel: u8) -> bool {
+/// Channel values accepted from the MT7610U beacon advertisement evidence.
+pub fn advertised_channel(channel: u8) -> bool {
     (1..=14).contains(&channel)
         || ((36..=64).contains(&channel) && channel.is_multiple_of(4))
         || ((100..=144).contains(&channel) && channel.is_multiple_of(4))

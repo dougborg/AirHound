@@ -333,8 +333,9 @@ External observations retain their capture timestamp, binary SSID, nullable
 RSSI and unvalidated estimate. They appear on stdout as
 `external_wifi_observation` with `filter_policy: identity_only_unvalidated`,
 MAC/SSID matches and explicit `wigle_exported: false`. The normal RSSI threshold
-does not apply to this labeled identity-only path. No estimates are silently
-inserted into WiGLE CSV or the firmware protocol. See the
+does not apply to this labeled identity-only path. Live scanning does not insert
+these estimates into its CSV or the firmware protocol. Saved-recording export
+can include them under the policy below. See the
 [stream protocol and example](../docs/external-scanner-stream-v1.md).
 
 New host-generated `external_wifi_observation` records also persist
@@ -344,9 +345,16 @@ New host-generated `external_wifi_observation` records also persist
 `signal_strength_basis: "mt76_eeprom_formula"`. These additive fields support a
 common numeric display and sort without claiming calibrated signal. The original
 `estimated_rssi_dbm`, `raw_rssi`, `rssi_validated`, `full_calibration` and
-`rssi_estimate_basis` remain intact. Measured-only `rssi_dbm` stays null, and
-WiGLE still excludes these observations. Historical recordings are not rewritten;
-clients can recognize their existing estimate/provenance fields.
+`rssi_estimate_basis` remain intact. Measured-only `rssi_dbm` stays null.
+Saved WiGLE export includes valid negative estimates with fresh retained GPS and
+reports them separately as `exported_estimated_wifi`, a subset of `exported_wifi`.
+Missing, zero, positive and -128 sentinel values remain ineligible. Export uses
+the retained BSSID and SSID bytes. It prefers a valid advertised AP channel,
+falling back to the receive channel only when absent, and derives Wi-Fi frequency
+(including channel 14 at 2484 MHz); it does not invent an authentication mode. This does not validate or
+calibrate the estimate. Historical recordings are not rewritten; their existing
+estimate/provenance fields remain eligible. Older export reports lack the
+additive estimate count, which clients should treat as zero.
 
 
 ## Linux WiFi capture
