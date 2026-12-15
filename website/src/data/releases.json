@@ -1,6 +1,111 @@
 {
-  "checkedAt": "2026-11-21T17:56:06.338Z",
+  "checkedAt": "2026-12-15T19:03:08.944Z",
   "releases": [
+    {
+      "tag": "airhound-v0.3.0",
+      "name": "airhound-v0.3.0 — Preview",
+      "preview": true,
+      "publishedAt": "2026-12-15T19:02:17Z",
+      "url": "https://github.com/dougborg/AirHound/releases/tag/airhound-v0.3.0",
+      "assets": [
+        {
+          "name": "airhound-desktop-linux-x86_64.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-desktop-linux-x86_64.tar.gz",
+          "size": 5382310,
+          "component": "Desktop",
+          "platform": "Linux",
+          "target": "Linux x86-64 · glibc 2.35+"
+        },
+        {
+          "name": "airhound-desktop-macos-arm64.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-desktop-macos-arm64.tar.gz",
+          "size": 10586590,
+          "component": "Desktop",
+          "platform": "macOS",
+          "target": "macOS 15+ · Apple Silicon"
+        },
+        {
+          "name": "airhound-m5stickc-std.bin",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-m5stickc-std.bin",
+          "size": 1414000,
+          "component": "Firmware",
+          "platform": "Embedded",
+          "target": "M5StickC Plus2 · ESP-IDF"
+        },
+        {
+          "name": "airhound-m5stickc.bin",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-m5stickc.bin",
+          "size": 1038832,
+          "component": "Firmware",
+          "platform": "Embedded",
+          "target": "M5StickC Plus2 · no_std"
+        },
+        {
+          "name": "airhound-source.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-source.tar.gz",
+          "size": 1498244,
+          "component": "Source & tools",
+          "platform": "All",
+          "target": "Tracked source, scripts, schemas and docs"
+        },
+        {
+          "name": "airhound-xiao-std.bin",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-xiao-std.bin",
+          "size": 1326880,
+          "component": "Firmware",
+          "platform": "Embedded",
+          "target": "XIAO ESP32-S3 · ESP-IDF"
+        },
+        {
+          "name": "airhound-xiao.bin",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/airhound-xiao.bin",
+          "size": 926864,
+          "component": "Firmware",
+          "platform": "Embedded",
+          "target": "XIAO ESP32-S3 · no_std"
+        },
+        {
+          "name": "mt7610u-lab-linux-x86_64-source.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/mt7610u-lab-linux-x86_64-source.tar.gz",
+          "size": 7128044,
+          "component": "Corresponding source",
+          "platform": "Linux",
+          "target": "Exact vendored receiver source"
+        },
+        {
+          "name": "mt7610u-lab-linux-x86_64.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/mt7610u-lab-linux-x86_64.tar.gz",
+          "size": 846001,
+          "component": "ALFA receiver",
+          "platform": "Linux",
+          "target": "Linux x86-64 · experimental"
+        },
+        {
+          "name": "mt7610u-lab-macos-arm64-source.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/mt7610u-lab-macos-arm64-source.tar.gz",
+          "size": 7131840,
+          "component": "Corresponding source",
+          "platform": "macOS",
+          "target": "Exact vendored receiver source"
+        },
+        {
+          "name": "mt7610u-lab-macos-arm64.tar.gz",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/mt7610u-lab-macos-arm64.tar.gz",
+          "size": 764682,
+          "component": "ALFA receiver",
+          "platform": "macOS",
+          "target": "macOS arm64 · experimental"
+        },
+        {
+          "name": "SHA256SUMS",
+          "url": "https://github.com/dougborg/AirHound/releases/download/airhound-v0.3.0/SHA256SUMS",
+          "size": 1050,
+          "component": "Checksums",
+          "platform": "All",
+          "target": "Release artifact integrity"
+        }
+      ]
+    },
     {
       "tag": "airhound-v0.2.0",
       "name": "airhound-v0.2.0 — Preview",
