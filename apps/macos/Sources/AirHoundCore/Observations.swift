@@ -1,3 +1,4 @@
+import CoreFoundation
 import Darwin
 import Foundation
 
@@ -8,8 +9,16 @@ public struct Observation: Identifiable, Sendable {
   public let receiver: String
   public let address: String
   public let rssi: Int?
-  public var signal: String { rssi.map(String.init) ?? "Unknown" }
-  public var signalDescription: String { rssi.map { "\($0) dBm" } ?? "Unknown" }
+  public var signal: String {
+    if let rssi { return String(rssi) }
+    return estimatedRSSI.map { "Estimated \($0)" } ?? "Unknown"
+  }
+  public var signalDescription: String {
+    if let rssi { return "\(rssi) dBm" }
+    return estimatedRSSI.map {
+      "Estimated \($0) dBm — MT7610U mt76 EEPROM formula; unvalidated, without full calibration"
+    } ?? "Unknown"
+  }
   public let channel: String
   public let frequency: String
   public let band: String
@@ -22,6 +31,8 @@ public struct Observation: Identifiable, Sendable {
   public var metadata: String? = nil
   public var security: String = "Not reported"
   public var advertisedPHY: String = "Not reported"
+  // Presentation only. Never substitute an estimate for measured RSSI or its sort key.
+  public internal(set) var estimatedRSSI: Int? = nil
 }
 
 public struct Recording: Sendable {
@@ -154,9 +165,35 @@ public struct Recording: Sendable {
           }, raw: String(decoding: pretty, as: UTF8.self), metadata: projectionText,
           security: reportedSecurity ?? "Not reported",
           advertisedPHY: advertisedModes.isEmpty
-            ? "Not reported" : advertisedModes.joined(separator: ", ")))
+            ? "Not reported" : advertisedModes.joined(separator: ", "),
+          estimatedRSSI: alfaEstimate(object)))
     }
     return Recording(observations: rows, ignoredRecords: ignored)
+  }
+
+  /// Imported JSON is untrusted. Accept only the producer's explicit current
+  /// provenance contract; missing/unknown/malformed fields remain unknown.
+  private static func alfaEstimate(_ object: [String: Any]) -> Int? {
+    func integer(_ value: Any?) -> Int? {
+      guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+        ["c", "s", "i", "l", "q", "C", "S", "I", "L", "Q"].contains(String(cString: n.objCType)),
+        let value = Int(n.stringValue)
+      else { return nil }
+      return value
+    }
+    func isFalse(_ value: Any?) -> Bool {
+      guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return false }
+      return !n.boolValue
+    }
+    guard object["type"] as? String == "external_wifi_observation",
+      object["source"] as? String == "mt7610u-lab",
+      integer(object["schema_version"]) == 1,
+      object["rssi_estimate_basis"] as? String == "mt76_eeprom_formula",
+      object["rssi_dbm"] is NSNull,
+      isFalse(object["rssi_validated"]), isFalse(object["full_calibration"]),
+      let value = integer(object["estimated_rssi_dbm"]), (-128...127).contains(value)
+    else { return nil }
+    return value
   }
 
   public static func load(_ url: URL) throws -> Self {

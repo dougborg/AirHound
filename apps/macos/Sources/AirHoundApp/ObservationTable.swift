@@ -56,7 +56,7 @@ enum ObservationColumn: String, CaseIterable {
     switch self {
     case .name: return "Name"
     case .medium: return "Protocol"
-    case .signal: return "dBm"
+    case .signal: return "Signal (dBm)"
     case .channel: return "Channel"
     case .receiver: return "Receiver"
     case .match: return "Match"
@@ -66,7 +66,7 @@ enum ObservationColumn: String, CaseIterable {
     switch self {
     case .name: return 250
     case .medium: return 85
-    case .signal: return 60
+    case .signal: return 145
     case .channel: return 70
     case .receiver: return 110
     case .match: return 90
@@ -219,7 +219,7 @@ final class ObservationTableCoordinator: NSObject, NSTableViewDataSource, NSTabl
     }
     let text = field.text(rows[row])
     cell.textField?.stringValue = text
-    cell.toolTip = text
+    cell.toolTip = field == .signal ? rows[row].signalDescription : text
     return cell
   }
 
