@@ -5,6 +5,25 @@ hardware certification. Supported sources still need permissions and correct
 firmware. USB product names alone establish neither firmware nor working reception.
 The remaining integration work is tracked in [#269](https://github.com/dougborg/AirHound/issues/269).
 
+## December 15 saved-recording export
+
+The [local WiGLE exporter](wigle-saved-export.md) read two terminal recordings
+through the installed service. Each exported row matched an observation in
+recording order by address, measured signal, UTC association time and receiver
+coordinates. Retained fix and host-fix ages were within five seconds.
+Run metadata and outcomes were unchanged after export.
+
+| Outcome | Stored records | Wi-Fi rows | BLE rows | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| Finished | 28,774 | 1,764 | 20,778 | 6,232 |
+| Failed | 12,894 | 1,255 | 4,500 | 7,139 |
+
+The finished run included eligible observations from the M5, CatSniffer and
+both native Mac receivers. Its 3,636 ALFA observations lacked validated signal
+strength. The exporter skipped those and reported missing GPS, unavailable
+addresses, packets without decoded advertisements and other record types
+separately. No file was uploaded. WiGLE server acceptance remains untested.
+
 ## December 13 follow-up
 
 Build 561 started a five-source recording through the GUI. On the first attempt,

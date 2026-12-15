@@ -21,6 +21,7 @@ remain disabled.
 | GPS / GNSS | Integrated desktop `--gpsd` support | Install/run gpsd separately; no dedicated GPS driver package |
 | CSR/raw Bluetooth HCI | Offline replay tool and investigation in source archive | No live USB dongle driver or desktop HCI source is being released |
 | AWOK Dual ESP32 | Experimental Marauder import and bridge code in source archive | No AWOK firmware package |
+| Orbic / Rayhunter | [Experimental setup guide](https://github.com/dougborg/AirHound/blob/main/docs/experimental/rayhunter-source.md) | Requires a separate prototype and host helper. The desktop archive does not include the helper or decoder. |
 | Flipper / sub-GHz | Experimental Flipper companion source | No packaged FAP or sub-GHz decoder |
 | Benchmarks, profiling, fuzzing, hardware validation | Scripts, harnesses and procedures in source archive | Development tools, not capture-performance or production-readiness claims |
 
@@ -57,11 +58,32 @@ standard macOS executable includes private address lookup; build with
 [desktop guide](https://github.com/dougborg/AirHound/blob/main/hostd/README.md) and
 [Sniffle guide](https://github.com/dougborg/AirHound/blob/main/docs/sniffle-source.md).
 
+### Saving a field recording
+
+1. Connect to the existing service or start a local one. Load the setup, check
+   each receiver and validate the plan. Validation checks configuration.
+   After starting, confirm that each receiver contributes observations.
+2. For WiGLE export, configure gpsd and verify a fresh fix. Observations before
+   the first fix can still be saved. They will be skipped during export.
+3. Choose **Finish Recording** and confirm. Open the saved run under
+   **Recordings** to check the observations. If a receiver fails, note its
+   name and the error. A failed run can still contain useful committed records.
+   Check that capture has stopped before reconnecting hardware. Recheck the
+   USB selector or serial port and validate the setup before restarting.
+4. Choose **Export WiGLE CSV…** beside a finished or failed live run and select
+   a new filename. Review the counts and skipped records. The file contains
+   device identifiers and precise receiver locations. AirHound saves it locally
+   and never uploads it. The [export guide](https://github.com/dougborg/AirHound/blob/main/docs/wigle-saved-export.md)
+   covers CLI usage, signal requirements and GPS freshness.
+
 ### Validation and known limits
 
 - M5StickC Plus2 no_std: earlier development images were exercised on hardware;
   screen and both buttons were confirmed, and startup readiness fixes passed
-  fresh-boot captures. New release images require their own post-flash check.
+  fresh-boot captures. Intermittent freezes have also left uptime and buttons
+  unresponsive. The cause remains unresolved. The experimental watchdog and
+  deliberate A+B stall test are separate builds, disabled in the standard
+  image. New release images require their own post-flash check.
 - XIAO hardware and both ESP-IDF variants: builds are checked in CI; the full
   live radio/GATT/control acceptance matrix remains unverified.
 - macOS native WiFi/BLE, gpsd output and CatSniffer live/replay paths have local
@@ -73,6 +95,8 @@ standard macOS executable includes private address lookup; build with
 - The optional ALFA MT7610U receiver remains experimental: MCU calibration
   timeouts interrupted the attempted endurance run; sustained operation,
   unplug/sleep recovery, RF parity and RSSI calibration are not established.
+  The Mac app labels MT7610U signal estimates. Saved WiGLE exports exclude
+  these estimates because the receiver lacks calibrated RSSI.
 - Firmware and desktop typed BLE matching still have parity work outstanding.
   M5 no_std intentionally excludes WiFi Remote ID. Known-transmitter Remote ID
   acceptance and broader signature provenance/false-positive audits remain open.
@@ -92,8 +116,8 @@ Feature releases advance the minor version even before 1.0 (for example,
 advance the minor version. GitHub prerelease status is independent of that version
 number and remains enabled while the hardware acceptance matrix is incomplete.
 
-Release Please updates the root crate and its copies in the desktop, ESP-IDF and
-fuzz lockfiles. Keep locked builds enabled. Review the version PR and require its
+Release Please updates the root crate and its copies in the desktop, ESP-IDF,
+Flipper companion and fuzz lockfiles. Keep locked builds enabled. Review the version PR and require its
 CI checks before merging. The release workflow creates a draft, builds all
 firmware/desktop/receiver packages and source archives, checks the complete required
 asset set and matching receiver source hashes, generates checksums, then publishes
@@ -102,7 +126,7 @@ document is appended to the generated changelog. Review it for every release.
 
 The TOML extra-file selectors use `@.name.value`: Release Please's formatting-
 preserving TOML parser wraps strings in tagged values. The selectors were checked
-with Release Please 17.6.0 against all three real lockfiles: only the `airhound`
+with Release Please 17.6.0 against the original three lockfiles: only the `airhound`
 version changed, with dependency pins and all other bytes preserved. Recheck
 this behavior when upgrading the release action; the release PR's locked desktop,
 ESP-IDF and fuzz builds also guard against omitted updates.
