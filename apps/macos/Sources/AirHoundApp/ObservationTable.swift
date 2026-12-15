@@ -43,6 +43,7 @@ struct ObservationSort: Equatable {
     case .name: return KeyPathComparator(\.name, order: order)
     case .medium: return KeyPathComparator(\.medium, order: order)
     case .signal: return KeyPathComparator(\.signalSort, order: order)
+    case .signalQuality: return KeyPathComparator(\.signalQuality, order: order)
     case .channel: return KeyPathComparator(\.channel, order: order)
     case .receiver: return KeyPathComparator(\.receiver, order: order)
     case .match: return KeyPathComparator(\.match, order: order)
@@ -51,12 +52,13 @@ struct ObservationSort: Equatable {
 }
 
 enum ObservationColumn: String, CaseIterable {
-  case name, medium, signal, channel, receiver, match
+  case name, medium, signal, signalQuality, channel, receiver, match
   var title: String {
     switch self {
     case .name: return "Name"
     case .medium: return "Protocol"
     case .signal: return "Signal (dBm)"
+    case .signalQuality: return "Signal quality"
     case .channel: return "Channel"
     case .receiver: return "Receiver"
     case .match: return "Match"
@@ -66,7 +68,8 @@ enum ObservationColumn: String, CaseIterable {
     switch self {
     case .name: return 250
     case .medium: return 85
-    case .signal: return 145
+    case .signal: return 100
+    case .signalQuality: return 170
     case .channel: return 70
     case .receiver: return 110
     case .match: return 90
@@ -77,6 +80,7 @@ enum ObservationColumn: String, CaseIterable {
     case .name: return row.name
     case .medium: return row.medium
     case .signal: return row.signal
+    case .signalQuality: return row.signalQuality
     case .channel: return row.channel
     case .receiver: return row.receiver
     case .match: return row.match
