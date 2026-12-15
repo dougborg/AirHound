@@ -12,6 +12,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'hostd/**'
+      - 'apps/macos/**'
       - 'firmware-std/**'
       - 'drivers/mt7610u/**'
       - 'docs/release-status.md'

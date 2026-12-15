@@ -12,7 +12,7 @@ remain disabled.
 | --- | --- | --- |
 | M5StickC Plus2 / XIAO ESP32-S3 no_std | `airhound-m5stickc.bin`, `airhound-xiao.bin` | Merged images; Plus2 image is not for other M5 models |
 | ESP-IDF alternative runtime | `airhound-m5stickc-std.bin`, `airhound-xiao-std.bin` | Experimental merged images using their built ESP-IDF bootloader and partition table; hardware matrix incomplete |
-| Desktop macOS | `airhound-desktop-macos-arm64.tar.gz` | Apple Silicon, macOS 15+; CLI app bundle, ad-hoc signed, not Developer ID signed/notarized; default private Bluetooth address lookup enabled |
+| Desktop macOS | `airhound-desktop-macos-arm64.tar.gz` | Apple Silicon, macOS 15+; SwiftUI app with embedded service and separate CLI, ad-hoc signed, not Developer ID signed/notarized; default private Bluetooth address lookup enabled |
 | Desktop Linux | `airhound-desktop-linux-x86_64.tar.gz` | Built on Ubuntu 22.04; glibc 2.35+, libdbus-1.so.3, libpcap.so.0.8; BlueZ for native BLE |
 | ALFA AWUS036ACHM / MT7610U receiver | `mt7610u-lab-macos-arm64.tar.gz`, `mt7610u-lab-linux-x86_64.tar.gz` | Separate experimental GPL-2.0-only userspace receiver, not an OS network driver; explicit USB permissions/ownership and separately acquired firmware required |
 | ALFA corresponding source | Matching `mt7610u-lab-*-source.tar.gz` archives | Exact driver and locked dependency sources, license notices and offline build instructions; each binary manifest names/hashes its source archive |
@@ -20,8 +20,8 @@ remain disabled.
 | CatSniffer / Sniffle | Desktop backend plus `scripts/sniffle-source.py` in source archive | Separate GPL-3.0-only helper; upstream Sniffle tools/firmware must be installed separately; no automatic flashing |
 | GPS / GNSS | Integrated desktop `--gpsd` support | Install/run gpsd separately; no dedicated GPS driver package |
 | CSR/raw Bluetooth HCI | Offline replay tool and investigation in source archive | No live USB dongle driver or desktop HCI source is being released |
-| AWOK Dual ESP32 | Investigation/roadmap in source archive | No board firmware or live ingestion implementation yet |
-| Flipper / sub-GHz | Roadmap and research in source archive | No companion application or sub-GHz decoder package yet |
+| AWOK Dual ESP32 | Experimental Marauder import and bridge code in source archive | No AWOK firmware package |
+| Flipper / sub-GHz | Experimental Flipper companion source | No packaged FAP or sub-GHz decoder |
 | Benchmarks, profiling, fuzzing, hardware validation | Scripts, harnesses and procedures in source archive | Development tools, not capture-performance or production-readiness claims |
 
 `SHA256SUMS` covers all eleven downloadable payloads. Verify it before using the
@@ -30,8 +30,15 @@ at address zero. Back up your board first; use only the image for its exact boar
 See the [firmware guide](https://github.com/dougborg/AirHound/blob/main/docs/firmware.md)
 for flashing and baud settings (M5 no_std 460800; ESP-IDF 115200).
 
-Extract desktop archives and run their executable from a terminal; the macOS app
-is a permission-bearing CLI bundle, not a GUI. Linux runtime packages on Ubuntu
+On macOS, extract the archive and open `AirHound.app`. Click the service indicator
+at the bottom of the window and choose **Start Local Service**. Grant Bluetooth
+and Location permissions when prompted. Choose receivers and validate the plan
+before recording. Finish the recording explicitly before quitting the app.
+Closing the window leaves the service running. See the [macOS guide](https://github.com/dougborg/AirHound/blob/main/apps/macos/README.md).
+
+The standalone macOS CLI moved to `./AirHoundCLI.app/Contents/MacOS/airhound-hostd`.
+On Linux use `./bin/airhound-hostd`. Run either with `--help` for options.
+Linux runtime packages on Ubuntu
 are `libdbus-1-3`, `libpcap0.8` and `bluez`. Other architectures require a source
 build. macOS downloads may require the normal OS approval flow for software from
 an unidentified developer; do not disable Gatekeeper globally.
