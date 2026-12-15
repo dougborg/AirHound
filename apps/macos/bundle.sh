@@ -22,11 +22,18 @@ if [ "$#" -gt 0 ]; then
   /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier tools.airhound.service' "$service/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c 'Set :CFBundleName AirHound Service' "$service/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string AirHound Service' "$service/Contents/Info.plist"
+  python3 build-metadata.py "$service/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c 'Set :AirHoundBuildComponent macos_service' "$service/Contents/Info.plist"
   codesign --force --sign - "$service"
-  # Preserve the established developer CLI path; service startup resolves it
-  # to the enclosing application and uses LaunchServices.
-  mkdir -p "$app/Contents/Helpers"
-  ln -s '../MacOS/AirHound Service.app/Contents/MacOS/airhound-hostd' "$app/Contents/Helpers/airhound-hostd"
+  if [ "${2:-}" = "--release-archive" ]; then
+    # Release archives contain regular files only. The GUI uses the nested
+    # service directly and its bundled backend requires macOS 15.
+    /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 15.0' "$app/Contents/Info.plist"
+  else
+    # Retain the established CLI path for developer builds.
+    mkdir -p "$app/Contents/Helpers"
+    ln -s '../MacOS/AirHound Service.app/Contents/MacOS/airhound-hostd' "$app/Contents/Helpers/airhound-hostd"
+  fi
 fi
 codesign --force --sign - "$app"
 printf 'Built %s/%s\n' "$PWD" "$app"

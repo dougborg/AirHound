@@ -6,6 +6,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('release_assets', Path(__file__).parents[1] / 'check-release-assets.py')
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -20,7 +21,7 @@ def tar(path, files):
             archive.addfile(member, io.BytesIO(data))
 
 
-def fixture(root):
+def fixture(root, omit=None):
     for name in MODULE.EXPECTED:
         prefix = name.removesuffix('.tar.gz')
         if name.endswith('.bin'):
@@ -36,7 +37,16 @@ def fixture(root):
             tar(root / name, {prefix + '/' + f: b'source' for f in files})
         elif name.startswith('airhound-desktop'):
             files = ['manifest.json', 'dependencies.json', 'LICENSE', 'README.txt', 'runtime-libraries.txt']
-            files += ['AirHound.app/Contents/MacOS/airhound-hostd', 'AirHound.app/Contents/Info.plist'] if 'macos' in name else ['bin/airhound-hostd']
+            if 'macos' in name:
+                for bundle, executable in [('AirHoundCLI.app', 'airhound-hostd'),
+                                           ('AirHound.app', 'AirHound'),
+                                           ('AirHound.app/Contents/MacOS/AirHound Service.app', 'airhound-hostd')]:
+                    files.extend([bundle + '/Contents/MacOS/' + executable, bundle + '/Contents/Info.plist'])
+                files.append('AirHound.app/Contents/Resources/example.ndjson')
+                if omit:
+                    files.remove(omit)
+            else:
+                files.append('bin/airhound-hostd')
             tar(root / name, {prefix + '/' + f: b'content' for f in files})
     for target in ('macos-arm64', 'linux-x86_64'):
         prefix = 'mt7610u-lab-' + target
@@ -73,6 +83,28 @@ class ReleaseAssetChecks(unittest.TestCase):
             source.write_bytes(source.read_bytes() + b'substitution')
             with self.assertRaisesRegex(ValueError, 'source mismatch'):
                 MODULE.check(root)
+
+    def test_macos_preview_requires_both_frontends_and_embedded_service(self):
+        for path in ('AirHound.app/Contents/MacOS/AirHound',
+                     'AirHoundCLI.app/Contents/MacOS/airhound-hostd',
+                     'AirHound.app/Contents/MacOS/AirHound Service.app/Contents/MacOS/airhound-hostd',
+                     'AirHound.app/Contents/Resources/example.ndjson'):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                fixture(root, omit=path)
+                with self.assertRaisesRegex(ValueError, 'missing ' + path):
+                    MODULE.check(root)
+
+    def test_macos_release_rejects_local_build_dependencies(self):
+        spec = importlib.util.spec_from_file_location('desktop', Path(__file__).parents[1] / 'package-desktop.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        links = 'AirHound:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n'
+        with patch.object(module, 'run', return_value=links):
+            self.assertEqual(module.system_libraries('AirHound'), links)
+        with patch.object(module, 'run', return_value=links + '\t/opt/homebrew/lib/local.dylib\n'):
+            with self.assertRaisesRegex(ValueError, 'non-system'):
+                module.system_libraries('AirHound')
 
     def test_traversal_is_rejected_before_publication(self):
         with tempfile.TemporaryDirectory() as tmp:

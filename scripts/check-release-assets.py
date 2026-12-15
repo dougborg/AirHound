@@ -57,9 +57,19 @@ def check(directory):
                     raise ValueError('receiver binary provenance mismatch')
             else:
                 required = ['manifest.json', 'dependencies.json', 'LICENSE', 'README.txt', 'runtime-libraries.txt']
-                required += ['AirHound.app/Contents/MacOS/airhound-hostd', 'AirHound.app/Contents/Info.plist'] if 'macos' in name else ['bin/airhound-hostd']
+                if 'macos' in name:
+                    required += ['AirHoundCLI.app/Contents/MacOS/airhound-hostd',
+                                 'AirHoundCLI.app/Contents/Info.plist',
+                                 'AirHound.app/Contents/Info.plist',
+                                 'AirHound.app/Contents/MacOS/AirHound',
+                                 'AirHound.app/Contents/Resources/example.ndjson',
+                                 'AirHound.app/Contents/MacOS/AirHound Service.app/Contents/Info.plist',
+                                 'AirHound.app/Contents/MacOS/AirHound Service.app/Contents/MacOS/airhound-hostd']
+                else:
+                    required.append('bin/airhound-hostd')
             for required_name in required:
-                if prefix + '/' + required_name not in names:
+                key = prefix + '/' + required_name
+                if key not in names or not archive.getmember(key).isfile() or not archive.getmember(key).size:
                     raise ValueError(f'{name} missing {required_name}')
     (directory / 'SHA256SUMS').write_text(''.join(f'{digest(directory / name)}  {name}\n' for name in sorted(EXPECTED)))
     print(f'Validated {len(EXPECTED)} release assets; wrote SHA256SUMS')
