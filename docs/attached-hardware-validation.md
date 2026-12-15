@@ -1,11 +1,67 @@
-# Attached hardware validation — 2026-12-12
+# Attached hardware validation — 2026-12-15
 
 This is bounded acceptance evidence for the local macOS setup, not a release-wide
 hardware certification. Supported sources still need permissions and correct
 firmware. USB product names alone establish neither firmware nor working reception.
 The remaining integration work is tracked in [#269](https://github.com/dougborg/AirHound/issues/269).
 
-## December 15 saved-recording export
+## December 15 installed GUI and hardware acceptance
+
+These results close the two-run GUI, physical ALFA reconnect and diagnostic
+checks listed below. Endurance and the recurring M5 freeze remain open.
+
+Installed macOS **build 572, clean `c957ebe`**, completed two distinct manual GUI
+recordings under one service instance. Both passed Start, Pause, Resume, the
+Finish confirmation, resource release, reopening and responsive scrolling and
+selection. Settled pauses added no observations; every receiver contributed
+again after Resume. The operator reported steady controls and responsive M5
+buttons. Native Wi-Fi/Bluetooth, M5 Wi-Fi/BLE, CatSniffer and the original MT7610U
+ALFA contributed actual records. Managed GPS, serial ports and the ALFA helper
+were released, storage recovery was clear, and the saved setup was unchanged.
+
+| GUI run | Saved records | Observations | Initial observations without GNSS |
+| --- | ---: | ---: | ---: |
+| First | 122,099 | 121,573 | 629 |
+| Second | 49,165 | 48,904 | 311 |
+
+No invalid or later missing fixes were found in the retained readback. Location
+is receiver-rig attribution at host processing time, not synchronized RF time.
+Duplicate readback pages were counted once. CatSniffer was separately identified
+as Sniffle 1.11.0/API 0; protocol identification is not physical authentication.
+
+On **build 561**, a separate ALFA unplug test retained 98 readable observations
+and reported USB failure with unconfirmed hardware cleanup; the helper required
+forced reaping. After manual replug, a new run received 1,716 observations and
+finished cleanly. This verifies fault reporting, saved-data retention and fresh
+acquisition, **not recovery within the interrupted run** or sleep recovery.
+
+M5 diagnostic trial 006 used clean `e12b074`: the operator saw the watchdog
+notice and reboot, and the bounded reader verified CoreMwdt1 plus the known
+retained marker. A separate normal, non-selftest diagnostic image was then
+written and verified. Its startup check received 12,914 BLE and 223 Wi-Fi
+observations with advancing diagnostic reports; the operator confirmed advancing
+uptime, both buttons and quiet sound when muted. The deliberate test does not
+explain the spontaneous freeze. These diagnostic images are separate from the
+standard release firmware; they do not certify a newly downloaded image.
+
+## December 15 export with numeric ALFA estimates
+
+The exporter from [#415](https://github.com/dougborg/AirHound/pull/415) at
+`8a59463` read the second build 572 recording locally. It reported
+**49,165 records examined, 8,503 Wi-Fi rows (including 5,448 estimated ALFA
+rows), 35,674 BLE rows and 4,988 skips**. Skips were 298 missing locations,
+127 missing/invalid addresses, 4,255 packets without decoded advertisements,
+261 other record types and 47 native Bluetooth observations with unavailable signal. No upload was performed.
+
+The installed `c957ebe` exporter had produced 3,055 Wi-Fi and 35,674 BLE rows
+from the same run, excluding all ALFA estimates. The later numeric presentation
+and export policy must not be attributed to that installed build. The new policy
+keeps calibration and formula provenance in saved observations and counts exported
+estimates separately; historical recordings are not rewritten. The fixed WiGLE
+CSV format does not carry all that provenance. WiGLE server acceptance remains
+untested. See the [export policy](wigle-saved-export.md).
+
+## Earlier December 15 saved-recording export
 
 The [local WiGLE exporter](wigle-saved-export.md) read two terminal recordings
 through the installed service. Each exported row matched an observation in
@@ -38,15 +94,17 @@ settled pause yielded zero observations. Of 13,399 observations before Pause,
 276 lacked a GPS fix during startup. All 15,224 after Resume had fresh fixes.
 The GUI showed the Finish confirmation but automation could not activate it.
 The service API finished the run and released the receivers. Manual confirmation
-and a repeat GUI recording remain open.
+and a repeat GUI recording were still open at this checkpoint; the December 15
+build 572 runs above subsequently passed them.
 
 A separate [watchdog trial](m5-retained-progress-diagnostic.md) recovered the
 known marker after an intentional stall. The recurring freeze remains open.
 
 ## Hardware checkpoint — 2026-12-12
 
-This checkpoint supersedes installation/readiness claims in the historical
-sections below. Each result applies to its stated build and test scope.
+This historical checkpoint superseded earlier installation/readiness claims.
+The December 15 results above supersede its open gates where explicitly stated.
+Each result applies to its stated build and test scope.
 
 - **Installed build 561:** both GUI and nested backend now report clean merged
   `0aaa8f0`, including [#404](https://github.com/dougborg/AirHound/pull/404),

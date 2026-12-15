@@ -83,20 +83,32 @@ standard macOS executable includes private address lookup; build with
   fresh-boot captures. Intermittent freezes have also left uptime and buttons
   unresponsive. The cause remains unresolved. The experimental watchdog and
   deliberate A+B stall test are separate builds, disabled in the standard
-  image. New release images require their own post-flash check.
+  image. A deliberate diagnostic trial verified the visible notice, watchdog
+  reset and retained marker; the normal non-selftest diagnostic image then
+  passed startup reception and manual controls. This does not resolve the
+  spontaneous freeze. New release images require their own post-flash check.
 - XIAO hardware and both ESP-IDF variants: builds are checked in CI; the full
   live radio/GATT/control acceptance matrix remains unverified.
-- macOS native WiFi/BLE, gpsd output and CatSniffer live/replay paths have local
-  smoke-test evidence. These short tests do not establish long-term reliability,
+- Installed macOS build 572 (`c957ebe`) passed two consecutive manual GUI
+  recordings with native Wi-Fi/BLE, M5, CatSniffer, MT7610U and managed GPS,
+  including Pause/Resume/Finish, resource release and saved-row browsing.
+  Startup GNSS gaps were retained explicitly; no later gaps were found.
+  These bounded tests do not establish long-term reliability,
   route accuracy, complete RF capture or Linux radio hardware acceptance.
 - CatSniffer currently selects one primary advertising channel at a time.
   Extended-chain reassembly and controlled extended/Coded-PHY reception remain
   pending. Random BLE addresses do not become permanent device identifiers.
 - The optional ALFA MT7610U receiver remains experimental: MCU calibration
   timeouts interrupted the attempted endurance run; sustained operation,
-  unplug/sleep recovery, RF parity and RSSI calibration are not established.
+  sleep recovery, RF parity and RSSI calibration are not established. A later
+  build 561 unplug test retained readable data and surfaced USB failure with
+  unconfirmed hardware cleanup; a new run after manual replug passed. This is
+  fresh acquisition, not automatic recovery within the failed run.
   The Mac app shows numeric MT7610U strength and separate calibration status.
-  Saved WiGLE exports include eligible estimates and report their count.
+  Saved WiGLE exports include eligible estimates and report their count. The
+  updated exporter included 5,448 ALFA estimates when tested against a
+  recording from build 572. No data was uploaded. WiGLE server acceptance
+  remains untested. See the [hardware test results](https://github.com/dougborg/AirHound/blob/main/docs/attached-hardware-validation.md).
 - Firmware and desktop typed BLE matching still have parity work outstanding.
   M5 no_std intentionally excludes WiFi Remote ID. Known-transmitter Remote ID
   acceptance and broader signature provenance/false-positive audits remain open.
