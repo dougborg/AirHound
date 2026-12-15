@@ -27,6 +27,20 @@ def system_libraries(binary):
     return links
 
 
+def release_build_number():
+    if run(['git', 'rev-parse', '--is-shallow-repository']).strip() != 'false':
+        raise ValueError('macOS release packaging requires full Git history')
+    count = run(['git', 'rev-list', '--count', 'HEAD']).strip()
+    if not count.isascii() or not count.isdigit() or int(count) < 1:
+        raise ValueError('invalid macOS release build count')
+    return count
+
+
+def verify_release_build_number(info, expected):
+    if info.get('CFBundleVersion') != expected:
+        raise ValueError('GUI build number does not match full Git history')
+
+
 def build(output):
     system = platform.system()
     architecture = platform.machine()
@@ -35,6 +49,7 @@ def build(output):
     target = supported.get((system, architecture))
     if target is None:
         raise ValueError('unsupported release build platform')
+    build_number = release_build_number() if system == 'Darwin' else None
     binary = ROOT / 'hostd/target/release/airhound-hostd'
     run([str(binary), '--help'])  # Does not initialize radios.
     version = tomllib.loads((ROOT / 'Cargo.toml').read_text())['package']['version']
@@ -63,6 +78,7 @@ def build(output):
                     or gui_info['AirHoundTrackedSourceModified']
                     or gui_info['CFBundleShortVersionString'] != version):
                 raise ValueError('GUI provenance does not match the release checkout')
+            verify_release_build_number(gui_info, build_number)
             service = gui / 'Contents/MacOS/AirHound Service.app'
             service_info = plistlib.loads((service / 'Contents/Info.plist').read_bytes())
             for field in ('AirHoundSourceRevision', 'AirHoundTrackedSourceModified',

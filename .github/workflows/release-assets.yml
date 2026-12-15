@@ -104,13 +104,18 @@ jobs:
         include:
           - os: macos-15
             platform: macos-arm64
+            fetch_depth: 0
           - os: ubuntu-22.04
             platform: linux-x86_64
+            fetch_depth: 1
     env:
       RUSTUP_TOOLCHAIN: stable
       MACOSX_DEPLOYMENT_TARGET: '15.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          # macOS CFBundleVersion is the full reachable commit count.
+          fetch-depth: ${{ matrix.fetch_depth }}
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f
         with:
           toolchain: stable
