@@ -436,24 +436,52 @@ fn eligible(record: &StoredRecord) -> Result<Row, &'static str> {
         location,
     })
 }
+/// Metadata pages use descending (started_at_us, id), not random ID order.
+#[derive(Default)]
+struct RunCursor(Option<(i64, String)>);
+impl RunCursor {
+    fn before(&self) -> Option<&str> {
+        self.0.as_ref().map(|(_, id)| id.as_str())
+    }
+    fn advance(&mut self, page: &RunPage) -> io::Result<()> {
+        let mut previous = self.0.as_ref().map(|(at, id)| (*at, id.as_str()));
+        let mut ids = std::collections::HashSet::new();
+        for run in &page.runs {
+            let key = (run.started_at_us, run.id.as_str());
+            if run.id.is_empty()
+                || !ids.insert(run.id.as_str())
+                || self.before() == Some(run.id.as_str())
+                || previous.is_some_and(|prior| key >= prior)
+            {
+                return Err(invalid("run page did not advance"));
+            }
+            previous = Some(key);
+        }
+        if let Some(last) = page.runs.last() {
+            if page.next_before.as_deref() != Some(last.id.as_str()) {
+                return Err(invalid("run page has inconsistent continuation cursor"));
+            }
+            self.0 = Some((last.started_at_us, last.id.clone()));
+        } else if page.has_more || page.next_before.as_deref() != self.before() {
+            return Err(invalid(
+                "empty run page has inconsistent continuation cursor",
+            ));
+        }
+        Ok(())
+    }
+}
 pub(crate) fn database(database: &Path, run_id: &str, output: &Path) -> io::Result<Report> {
     let reader = Reader::open(database)?;
-    let mut before = None;
+    let mut cursor = RunCursor::default();
     let run = loop {
-        let page = reader.run_page(before.as_deref(), 100)?;
+        let page = reader.run_page(cursor.before(), 100)?;
+        cursor.advance(&page)?;
         if let Some(run) = page.runs.into_iter().find(|r| r.id == run_id) {
             break run;
         }
         if !page.has_more {
             return Err(invalid("recording not found"));
         }
-        let next = page
-            .next_before
-            .ok_or_else(|| invalid("run page lacks continuation cursor"))?;
-        if before.as_ref().is_some_and(|previous| next >= *previous) {
-            return Err(invalid("run page did not advance"));
-        }
-        before = Some(next);
     };
     terminal(&run)?;
     let destination = Destination::new(output)?;
@@ -500,22 +528,16 @@ async fn service_from(
     run_id: &str,
     output: &Path,
 ) -> io::Result<Report> {
-    let mut before = None;
+    let mut cursor = RunCursor::default();
     let run = loop {
-        let page = client.runs(before.clone()).await?;
+        let page = client.runs(cursor.before().map(str::to_owned)).await?;
+        cursor.advance(&page)?;
         if let Some(run) = page.runs.into_iter().find(|r| r.id == run_id) {
             break run;
         }
         if !page.has_more {
             return Err(invalid("recording not found"));
         }
-        let next = page
-            .next_before
-            .ok_or_else(|| invalid("run page lacks continuation cursor"))?;
-        if before.as_ref().is_some_and(|previous| next >= *previous) {
-            return Err(invalid("run page did not advance"));
-        }
-        before = Some(next);
     };
     terminal(&run)?;
     let destination = Destination::new(output)?;
@@ -802,6 +824,128 @@ mod tests {
                 assert_eq!(result.unwrap().exported_wifi, 2);
             }
         }
+    }
+    fn history_run(id: &str, at: i64) -> Run {
+        Run {
+            id: id.into(),
+            state: "finished".into(),
+            mode: "live".into(),
+            started_at_us: at,
+            ended_at_us: Some(at + 1),
+            record_count: 0,
+            config: json!({}),
+        }
+    }
+    fn history_page(id: &str, at: i64, more: bool) -> RunPage {
+        RunPage {
+            runs: vec![history_run(id, at)],
+            next_before: Some(id.into()),
+            has_more: more,
+        }
+    }
+    #[test]
+    fn run_cursor_checks_order_ties_and_continuation_integrity() {
+        let mut cursor = RunCursor::default();
+        cursor.advance(&history_page("a", 30, true)).unwrap();
+        cursor.advance(&history_page("z", 20, true)).unwrap();
+        cursor.advance(&history_page("y", 20, true)).unwrap();
+        for page in [
+            history_page("z", 20, true), // Equal timestamp must decrease ID.
+            history_page("x", 21, true), // Older ID cannot hide newer time.
+            history_page("y", 19, true), // Repeated cursor even with altered time.
+            RunPage {
+                next_before: None,
+                ..history_page("x", 19, true)
+            },
+            RunPage {
+                next_before: Some("other".into()),
+                ..history_page("x", 19, true)
+            },
+            RunPage {
+                runs: vec![],
+                next_before: Some("y".into()),
+                has_more: true,
+            },
+        ] {
+            assert!(cursor.advance(&page).is_err());
+            assert_eq!(cursor.before(), Some("y"));
+        }
+        cursor
+            .advance(&RunPage {
+                runs: vec![],
+                next_before: Some("y".into()),
+                has_more: false,
+            })
+            .unwrap();
+    }
+    #[tokio::test]
+    async fn service_history_follows_time_then_id_across_four_pages() {
+        struct Fake {
+            page: usize,
+        }
+        impl History for Fake {
+            async fn runs(&mut self, before: Option<String>) -> io::Result<RunPage> {
+                let rows = [("a", 30), ("z", 20), ("y", 20), ("selected", 10)];
+                assert_eq!(
+                    before.as_deref(),
+                    self.page.checked_sub(1).map(|i| rows[i].0)
+                );
+                let (id, at) = rows[self.page];
+                self.page += 1;
+                Ok(history_page(id, at, self.page < rows.len()))
+            }
+            async fn records(&mut self, id: &str, after: i64) -> io::Result<RecordPage> {
+                assert_eq!((id, after), ("selected", 0));
+                Ok(RecordPage {
+                    records: vec![],
+                    next_after: 0,
+                    has_more: false,
+                })
+            }
+        }
+        let f = Fixture::new();
+        let mut client = Fake { page: 0 };
+        assert_eq!(
+            service_from(&mut client, "selected", &f.0.join("out.csv"))
+                .await
+                .unwrap()
+                .records_examined,
+            0
+        );
+        assert_eq!(client.page, 4);
+    }
+    #[test]
+    fn database_history_follows_time_then_id_across_three_pages() {
+        let f = Fixture::new();
+        let db = f.0.join("history.sqlite");
+        drop(Store::open(&db).unwrap());
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        // Page one has lexically smaller IDs than page two. Page two and three
+        // share a timestamp and must then use descending ID as the tie breaker.
+        for (base, at, count) in [(0_u32, 30, 100), (1000, 20, 101)] {
+            for n in 0..count {
+                connection.execute("INSERT INTO runs(id,state,mode,started_at_us,ended_at_us,config_json) VALUES(?1,'finished','live',?2,?3,'{}')",
+                    rusqlite::params![format!("{:032x}", base+n), at, at+1]).unwrap();
+            }
+        }
+        drop(connection);
+        let reader = Reader::open(&db).unwrap();
+        let first = reader.run_page(None, 100).unwrap();
+        let second = reader.run_page(first.next_before.as_deref(), 100).unwrap();
+        assert!(second.next_before > first.next_before);
+        let target = format!("{:032x}", 1000);
+        let third = reader.run_page(second.next_before.as_deref(), 100).unwrap();
+        assert_eq!(third.runs[0].id, target);
+        assert_eq!(
+            third.runs[0].started_at_us,
+            second.runs.last().unwrap().started_at_us
+        );
+        assert_eq!(
+            database(&db, &target, &f.0.join("out.csv"))
+                .unwrap()
+                .records_examined,
+            0
+        );
     }
     #[test]
     fn cli_exposes_local_and_service_export_without_capture_flags() {
