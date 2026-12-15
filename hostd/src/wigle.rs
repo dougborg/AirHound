@@ -87,7 +87,7 @@ impl<W: Write> WigleWriter<W> {
         let rssi_s = rssi.to_string();
         let (lat, lon, alt, acc) = format_location(location);
         let mfr_str = if mfr_id != 0 {
-            format!("0x{mfr_id:04X}")
+            mfr_id.to_string()
         } else {
             String::new()
         };
@@ -253,7 +253,7 @@ mod tests {
             w.flush().unwrap();
         }
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("0x004C,BLE\n"));
+        assert!(output.contains("76,BLE\n"));
     }
 
     #[test]

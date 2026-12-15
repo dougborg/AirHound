@@ -46,6 +46,7 @@ mod wifi_linux;
 mod wifi_macos;
 mod wifi_pcap;
 mod wigle;
+mod wigle_export;
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -223,6 +224,15 @@ fn prepare_output(args: &Args) -> io::Result<WigleWriter<std::fs::File>> {
 
 #[derive(clap::Subcommand)]
 enum DiscoveryCommand {
+    /// Export one terminal live recording to a new local WiGLE CSV (no upload)
+    ExportWigle {
+        #[arg(long)]
+        database: PathBuf,
+        #[arg(long)]
+        run_id: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Serve passive control operations over an owned private Unix socket
     Serve {
         #[arg(long)]
@@ -322,6 +332,18 @@ fn init_logging(verbose: u8) {
 #[tokio::main]
 async fn main() -> io::Result<()> {
     let args = Args::parse();
+    if let Some(DiscoveryCommand::ExportWigle {
+        ref database,
+        ref run_id,
+        ref output,
+    }) = args.command
+    {
+        let report = wigle_export::database(database, run_id, output)?;
+        return observation::write_json(
+            &mut io::stdout(),
+            &serde_json::to_value(report).map_err(io::Error::other)?,
+        );
+    }
     if let Some(DiscoveryCommand::Serve {
         ref socket,
         ref database,

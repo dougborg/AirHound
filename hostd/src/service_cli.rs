@@ -13,6 +13,13 @@ use std::{
 
 #[derive(clap::Subcommand)]
 pub(crate) enum ClientCommand {
+    /// Export one saved terminal live run to a new CSV on this client (no upload)
+    ExportWigle {
+        #[arg(long)]
+        run_id: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Save or reuse backend-owned session setup without opening receivers
     Profiles {
         #[command(subcommand)]
@@ -428,7 +435,19 @@ pub(crate) async fn client(path: &Path, command: ClientCommand) -> io::Result<()
     let mut client = Client::connect(path, Duration::from_secs(20))
         .await
         .map_err(io::Error::other)?;
+    if let ClientCommand::ExportWigle {
+        ref run_id,
+        ref output,
+    } = command
+    {
+        let report = crate::wigle_export::service(&mut client, run_id, output).await?;
+        return crate::observation::write_json(
+            &mut io::stdout(),
+            &serde_json::to_value(report).map_err(io::Error::other)?,
+        );
+    }
     let result = match command {
+        ClientCommand::ExportWigle { .. } => unreachable!("handled above"),
         ClientCommand::Profiles { action } => match action {
             ProfileCommand::List => client.list_profiles().await,
             ProfileCommand::Save {

@@ -128,6 +128,11 @@ format limits and rejection accounting.
 
 ## External GNSS location
 
+Saved terminal recordings can also be exported locally through the service:
+`airhound-hostd client --socket PATH export-wigle --run-id ID --output NEW.csv`.
+The export reports eligibility and skip counts, requires retained fresh GPS and
+reported signal evidence, and never uploads. See [saved WiGLE export](../docs/wigle-saved-export.md).
+
 Use `--gpsd 127.0.0.1:2947` to geotag WiGLE rows from an external receiver on
 macOS or Linux. Optional `--gpsd-device` selects one gpsd device. Fresh valid fixes
 are required; unavailable positions remain blank without CoreLocation fallback.
