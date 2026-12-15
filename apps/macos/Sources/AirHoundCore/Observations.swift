@@ -9,21 +9,40 @@ public struct Observation: Identifiable, Sendable {
   public let receiver: String
   public let address: String
   public let rssi: Int?
-  public var signal: String {
-    if let rssi { return String(rssi) }
-    return estimatedRSSI.map { "Estimated \($0)" } ?? "Unknown"
+  /// Common presentation value; measured and estimated storage remain distinct.
+  public var signalStrength: Int? { rssi ?? estimatedRSSI }
+  public var signal: String { signalStrength.map(String.init) ?? "Unknown" }
+  public var signalValidation: String {
+    reportedSignalValidated.map { $0 ? "Validated" : "Not validated" } ?? "Not reported"
+  }
+  public var signalCalibration: String {
+    reportedFullCalibration.map {
+      $0 ? "Full calibration reported" : "Full calibration not performed"
+    }
+      ?? "Not reported"
+  }
+  public var signalQuality: String {
+    if estimatedRSSI != nil && rssi == nil { return "Estimated · unvalidated" }
+    return rssi == nil
+      ? "Not reported" : (reportedSignalValidated == true ? "Validated RSSI" : "Reported RSSI")
+  }
+  public var signalBasis: String {
+    if estimatedRSSI != nil { return "MT7610U mt76 EEPROM formula estimate" }
+    return rssi == nil ? "Not reported" : "Reported RSSI"
   }
   public var signalDescription: String {
-    if let rssi { return "\(rssi) dBm" }
-    return estimatedRSSI.map {
-      "Estimated \($0) dBm — MT7610U mt76 EEPROM formula; unvalidated, without full calibration"
-    } ?? "Unknown"
+    guard let signalStrength else { return "Unknown" }
+    if estimatedRSSI != nil && rssi == nil {
+      return
+        "\(signalStrength) dBm — \(signalBasis); \(signalValidation.lowercased()), \(signalCalibration.lowercased())"
+    }
+    return "\(signalStrength) dBm"
   }
   public let channel: String
   public let frequency: String
   public let band: String
   public let phy: String
-  public var signalSort: Int { rssi ?? Int.min }
+  public var signalSort: Int { signalStrength ?? Int.min }
   public let match: String
   public let alert: String
   public let evidence: [String]
@@ -31,8 +50,10 @@ public struct Observation: Identifiable, Sendable {
   public var metadata: String? = nil
   public var security: String = "Not reported"
   public var advertisedPHY: String = "Not reported"
-  // Presentation only. Never substitute an estimate for measured RSSI or its sort key.
+  // Presentation only. Never substitute an estimate for measured RSSI in stored/exported data.
   public internal(set) var estimatedRSSI: Int? = nil
+  public internal(set) var reportedSignalValidated: Bool? = nil
+  public internal(set) var reportedFullCalibration: Bool? = nil
 }
 
 public struct Recording: Sendable {
@@ -120,7 +141,8 @@ public struct Recording: Sendable {
       let isExternal = type == "external_wifi_observation"
       let signal =
         isExternal
-        ? (object["rssi_validated"] as? Bool == true ? object["rssi_dbm"] as? Int : nil)
+        ? (reportedBoolean(object["rssi_validated"]) == true
+          ? signalInteger(object["rssi_dbm"]) : nil)
         : (advertisement["rssi_available"] as? Bool == false ? nil : object["rssi"] as? Int)
       let externalName = (object["ssid_bytes"] as? [UInt8]).flatMap {
         String(bytes: $0, encoding: .utf8)
@@ -166,33 +188,54 @@ public struct Recording: Sendable {
           security: reportedSecurity ?? "Not reported",
           advertisedPHY: advertisedModes.isEmpty
             ? "Not reported" : advertisedModes.joined(separator: ", "),
-          estimatedRSSI: alfaEstimate(object)))
+          estimatedRSSI: alfaEstimate(object),
+          reportedSignalValidated: type == "external_wifi_observation"
+            ? reportedBoolean(object["rssi_validated"]) : nil,
+          reportedFullCalibration: type == "external_wifi_observation"
+            ? reportedBoolean(object["full_calibration"]) : nil))
     }
     return Recording(observations: rows, ignoredRecords: ignored)
+  }
+
+  private static func signalInteger(_ value: Any?) -> Int? {
+    guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+      ["c", "s", "i", "l", "q", "C", "S", "I", "L", "Q"].contains(String(cString: n.objCType)),
+      let value = Int(n.stringValue)
+    else { return nil }
+    return (-128...127).contains(value) ? value : nil
+  }
+
+  private static func reportedBoolean(_ value: Any?) -> Bool? {
+    guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
+    return n.boolValue
   }
 
   /// Imported JSON is untrusted. Accept only the producer's explicit current
   /// provenance contract; missing/unknown/malformed fields remain unknown.
   private static func alfaEstimate(_ object: [String: Any]) -> Int? {
-    func integer(_ value: Any?) -> Int? {
-      guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
-        ["c", "s", "i", "l", "q", "C", "S", "I", "L", "Q"].contains(String(cString: n.objCType)),
-        let value = Int(n.stringValue)
-      else { return nil }
-      return value
-    }
     func isFalse(_ value: Any?) -> Bool {
       guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return false }
       return !n.boolValue
     }
     guard object["type"] as? String == "external_wifi_observation",
       object["source"] as? String == "mt7610u-lab",
-      integer(object["schema_version"]) == 1,
+      signalInteger(object["schema_version"]) == 1,
       object["rssi_estimate_basis"] as? String == "mt76_eeprom_formula",
       object["rssi_dbm"] is NSNull,
       isFalse(object["rssi_validated"]), isFalse(object["full_calibration"]),
-      let value = integer(object["estimated_rssi_dbm"]), (-128...127).contains(value)
+      let value = signalInteger(object["estimated_rssi_dbm"]), (-128...127).contains(value)
     else { return nil }
+    let normalized = [
+      "signal_strength_dbm", "signal_strength_validation", "signal_strength_calibration",
+      "signal_strength_basis",
+    ]
+    if normalized.contains(where: { object[$0] != nil }) {
+      guard signalInteger(object["signal_strength_dbm"]) == value,
+        object["signal_strength_validation"] as? String == "unvalidated",
+        object["signal_strength_calibration"] as? String == "not_fully_calibrated",
+        object["signal_strength_basis"] as? String == "mt76_eeprom_formula"
+      else { return nil }
+    }
     return value
   }
 

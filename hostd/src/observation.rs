@@ -130,6 +130,13 @@ pub fn write_external(
     );
     let mut value = serde_json::to_value(event).map_err(std::io::Error::other)?;
     value["type"] = serde_json::json!("external_wifi_observation");
+    // Host-normalized presentation value, not a measured-RSSI promotion. The
+    // external validator permits only this unvalidated EEPROM-formula source.
+    value["signal_strength_dbm"] = serde_json::json!(event.estimated_rssi_dbm);
+    value["signal_strength_validation"] = serde_json::json!("unvalidated");
+    value["signal_strength_calibration"] = serde_json::json!("not_fully_calibrated");
+    value["signal_strength_basis"] = serde_json::json!(event.rssi_estimate_basis);
+
     value["match"] = serde_json::to_value(&result.matches).map_err(std::io::Error::other)?;
     value["rules"] = serde_json::to_value(&result.rule_names).map_err(std::io::Error::other)?;
     value["detection"] =

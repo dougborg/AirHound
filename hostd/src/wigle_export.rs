@@ -690,6 +690,49 @@ mod tests {
         assert_eq!(eligible(&record(p)).err(), Some("unvalidated_signal"));
     }
     #[test]
+    fn persisted_alfa_signal_is_numeric_or_null_without_promoting_estimates() {
+        for estimate in [json!(-128), json!(-80), json!(0), json!(127), Value::Null] {
+            let producer = json!({"schema_version":1,"type":"beacon","source":"mt7610u-lab","session_id":"synthetic","sequence":0,"bssid":"02:00:00:00:00:01","ssid_bytes":[],"advertised_channel":1,"receive_channel":1,"elapsed_ms":1,"observed_at_unix_ms":1,"dwell_elapsed_ms":1,"channel_epoch":0,"rssi_dbm":null,"estimated_rssi_dbm":estimate,"rssi_validated":false,"rssi_estimate_basis":"mt76_eeprom_formula","raw_rssi":[186,0,0,0],"full_calibration":false});
+            let event = crate::external_wifi::SessionValidator::default()
+                .accept(&serde_json::to_vec(&producer).unwrap())
+                .unwrap();
+            let mut bytes = Vec::new();
+            crate::observation::write_external(
+                &mut bytes,
+                &event,
+                &airhound::mac_index::MacIndex::from_defaults(),
+            )
+            .unwrap();
+            let normalized: Value = serde_json::from_slice(&bytes).unwrap();
+            let f = Fixture::new();
+            let run = setup(&f, RecordingMode::Live, true, vec![normalized.clone()]);
+            let reader = Reader::open(&f.0.join("db.sqlite")).unwrap();
+            let page = reader.records(&run, 0, 100).unwrap();
+            let retained = &page.records[0].payload;
+            assert_eq!(retained, &normalized);
+            assert_eq!(retained["signal_strength_dbm"], estimate);
+            assert_eq!(retained["signal_strength_validation"], "unvalidated");
+            assert_eq!(
+                retained["signal_strength_calibration"],
+                "not_fully_calibrated"
+            );
+            assert_eq!(retained["signal_strength_basis"], "mt76_eeprom_formula");
+            for key in [
+                "estimated_rssi_dbm",
+                "raw_rssi",
+                "rssi_validated",
+                "full_calibration",
+                "rssi_estimate_basis",
+                "rssi_dbm",
+            ] {
+                assert_eq!(retained[key], producer[key], "producer field {key} changed");
+            }
+            let report = database(&f.0.join("db.sqlite"), &run, &f.0.join("out.csv")).unwrap();
+            assert_eq!(report.exported_wifi, 0);
+            assert_eq!(report.skipped["unvalidated_signal"], 1);
+        }
+    }
+    #[test]
     fn streams_multiple_pages_and_reports_skips_without_overwriting() {
         let f = Fixture::new();
         let mut records = vec![payload(); 205];

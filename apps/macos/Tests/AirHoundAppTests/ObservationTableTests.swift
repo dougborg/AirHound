@@ -66,4 +66,30 @@ final class ObservationTableTests: XCTestCase {
     XCTAssertEqual(coordinator.numberOfRows(in: coordinator.table), 3)
     XCTAssertNotNil(scroll.documentView)
   }
+  func testEstimatedSignalUsesNumericCellAndSeparateVisibleQuality() throws {
+    let estimated = try XCTUnwrap(
+      Recording.decode(
+        Data(
+          #"{"type":"external_wifi_observation","source":"mt7610u-lab","schema_version":1,"rssi_dbm":null,"rssi_validated":false,"full_calibration":false,"rssi_estimate_basis":"mt76_eeprom_formula","estimated_rssi_dbm":-42}"#
+            .utf8)
+      ).observations.first)
+    let coordinator = ObservationTableCoordinator()
+    _ = coordinator.makeScrollView()
+    coordinator.update(rows: [estimated], revision: UUID(), selection: nil, sortOrder: [])
+    for (field, expected) in [
+      (ObservationColumn.signal, "-42"), (.signalQuality, "Estimated · unvalidated"),
+    ] {
+      let column = try XCTUnwrap(
+        coordinator.table.tableColumns.first { $0.identifier.rawValue == field.rawValue })
+      let cell = try XCTUnwrap(
+        coordinator.tableView(coordinator.table, viewFor: column, row: 0) as? NSTableCellView)
+      XCTAssertEqual(cell.textField?.stringValue, expected)
+    }
+    let measured = try observations()[0]
+    XCTAssertEqual(
+      [measured, estimated].sorted(
+        using: ObservationSort(column: .signal, ascending: false).comparator
+      ).map(\.signal), ["-42", "-80"])
+  }
+
 }

@@ -17,12 +17,14 @@ final class EstimatedSignalTests: XCTestCase {
   }
   func testEstimateIsExplicitWithFixedProvenanceAndNeverMeasured() throws {
     let row = try decode(fixture)
-    XCTAssertEqual(row.signal, "Estimated -42")
-    XCTAssertTrue(row.signalDescription.contains("Estimated -42 dBm"))
+    XCTAssertEqual(row.signal, "-42")
+    XCTAssertTrue(row.signalDescription.contains("-42 dBm"))
     XCTAssertTrue(row.signalDescription.contains("MT7610U mt76 EEPROM formula"))
-    XCTAssertTrue(row.signalDescription.contains("unvalidated, without full calibration"))
+    XCTAssertEqual(row.signalValidation, "Not validated")
+    XCTAssertEqual(row.signalCalibration, "Full calibration not performed")
+    XCTAssertEqual(row.signalStrength, -42)
     XCTAssertNil(row.rssi)
-    XCTAssertEqual(row.signalSort, Int.min)
+    XCTAssertEqual(row.signalSort, -42)
     let raw = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(row.raw.utf8)) as? [String: Any])
     XCTAssertTrue(raw["rssi_dbm"] is NSNull)
@@ -72,8 +74,55 @@ final class EstimatedSignalTests: XCTestCase {
     let estimate = try decode(fixture)
     var missing = fixture
     missing["estimated_rssi_dbm"] = NSNull()
-    XCTAssertEqual(estimate.signalSort, try decode(missing).signalSort)
-    XCTAssertLessThan(estimate.signalSort, measured.signalSort)
+    XCTAssertGreaterThan(estimate.signalSort, try decode(missing).signalSort)
+    XCTAssertGreaterThan(estimate.signalSort, measured.signalSort)
+    XCTAssertEqual(
+      [estimate, measured, try decode(missing)].sorted { $0.signalSort < $1.signalSort }.map(
+        \.signal), ["Unknown", "-55", "-42"])
+    XCTAssertEqual(measured.signalValidation, "Validated")
+  }
+  func testNormalizedSignalKeepsProvenanceSeparateAndRejectsContradictions() throws {
+    var object = fixture
+    object["signal_strength_dbm"] = -42
+    object["signal_strength_validation"] = "unvalidated"
+    object["signal_strength_calibration"] = "not_fully_calibrated"
+    object["signal_strength_basis"] = "mt76_eeprom_formula"
+    let row = try decode(object)
+    XCTAssertEqual(row.signalStrength, -42)
+    XCTAssertEqual(row.signalQuality, "Estimated · unvalidated")
+    XCTAssertNil(row.rssi)
+    for (key, value) in [
+      ("signal_strength_dbm", -41 as Any), ("signal_strength_validation", "validated"),
+      ("signal_strength_calibration", "calibrated"), ("signal_strength_basis", "unknown"),
+    ] {
+      var bad = object
+      bad[key] = value
+      XCTAssertNil(try decode(bad).estimatedRSSI)
+    }
+    object.removeValue(forKey: "signal_strength_basis")
+    XCTAssertNil(try decode(object).estimatedRSSI)
+  }
+  func testMalformedMeasuredExternalSignalIsNotNumeric() throws {
+    var valid = fixture
+    valid["rssi_validated"] = true
+    valid["rssi_dbm"] = -55
+    for (key, value) in [
+      ("rssi_validated", 1 as Any), ("rssi_dbm", true), ("rssi_dbm", -55.5), ("rssi_dbm", 128),
+      ("rssi_dbm", -129),
+    ] {
+      var bad = valid
+      bad[key] = value
+      let row = try decode(bad)
+      XCTAssertNil(row.rssi)
+      XCTAssertNil(row.signalStrength)
+      XCTAssertEqual(row.signalSort, Int.min)
+    }
+  }
+  func testAbsentCalibrationDoesNotBecomeValidated() throws {
+    let row = try decode(["type": "wifi_observation", "rssi": -60])
+    XCTAssertEqual(row.signalValidation, "Not reported")
+    XCTAssertEqual(row.signalCalibration, "Not reported")
+    XCTAssertEqual(row.signalQuality, "Reported RSSI")
   }
   func testProducerInt8BoundariesArePreservedAsEstimates() throws {
     for value in [-128, 0, 127] {

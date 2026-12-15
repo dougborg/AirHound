@@ -337,6 +337,18 @@ does not apply to this labeled identity-only path. No estimates are silently
 inserted into WiGLE CSV or the firmware protocol. See the
 [stream protocol and example](../docs/external-scanner-stream-v1.md).
 
+New host-generated `external_wifi_observation` records also persist
+`signal_strength_dbm` as the numeric estimate (or null when unavailable), with
+`signal_strength_validation: "unvalidated"`,
+`signal_strength_calibration: "not_fully_calibrated"`, and
+`signal_strength_basis: "mt76_eeprom_formula"`. These additive fields support a
+common numeric display and sort without claiming calibrated signal. The original
+`estimated_rssi_dbm`, `raw_rssi`, `rssi_validated`, `full_calibration` and
+`rssi_estimate_basis` remain intact. Measured-only `rssi_dbm` stays null, and
+WiGLE still excludes these observations. Historical recordings are not rewritten;
+clients can recognize their existing estimate/provenance fields.
+
+
 ## Linux WiFi capture
 
 Supply an existing monitor-mode interface, with capture permission:
