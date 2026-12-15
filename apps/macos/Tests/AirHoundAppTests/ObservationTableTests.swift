@@ -77,7 +77,7 @@ final class ObservationTableTests: XCTestCase {
     _ = coordinator.makeScrollView()
     coordinator.update(rows: [estimated], revision: UUID(), selection: nil, sortOrder: [])
     for (field, expected) in [
-      (ObservationColumn.signal, "-42"), (.signalQuality, "Estimated · unvalidated"),
+      (ObservationColumn.signal, "-42"), (.signalQuality, "Not fully calibrated"),
     ] {
       let column = try XCTUnwrap(
         coordinator.table.tableColumns.first { $0.identifier.rawValue == field.rawValue })

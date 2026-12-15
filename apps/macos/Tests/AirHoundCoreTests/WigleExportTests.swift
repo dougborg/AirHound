@@ -10,6 +10,7 @@ final class WigleExportTests: XCTestCase {
         .utf8)
     let report = try JSONDecoder().decode(WigleExportReport.self, from: data)
     XCTAssertEqual(report.recordsExamined, 3)
+    XCTAssertEqual(report.exportedEstimatedWifi, 0)
     XCTAssertEqual(report.skipSummary, "invalid_address: 1\nmissing_location: 2")
     XCTAssertTrue(report.summary.contains("0 Wi-Fi and 0 Bluetooth"))
     for invalid in [
@@ -20,6 +21,19 @@ final class WigleExportTests: XCTestCase {
       XCTAssertThrowsError(
         try JSONDecoder().decode(WigleExportReport.self, from: Data(invalid.utf8)))
     }
+  }
+  func testEstimateCountIsReportedAndMalformedCountsRejected() throws {
+    func report(_ value: String) throws -> WigleExportReport {
+      try JSONDecoder().decode(
+        WigleExportReport.self,
+        from: Data(
+          "{\"records_examined\":3,\"exported_wifi\":2,\"exported_ble\":1,\"exported_estimated_wifi\":\(value),\"skipped\":{}}"
+            .utf8))
+    }
+    let value = try report("2")
+    XCTAssertEqual(value.exportedEstimatedWifi, 2)
+    XCTAssertTrue(value.summary.contains("2 Wi-Fi rows use estimated signal strength"))
+    for invalid in ["-1", "true", "3", "1.5", "\"2\""] { XCTAssertThrowsError(try report(invalid)) }
   }
   func testExistingFileAndDanglingSymlinkAreNeverAccepted() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

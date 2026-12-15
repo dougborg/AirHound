@@ -17,6 +17,7 @@ use std::{
 pub(crate) struct Report {
     records_examined: u64,
     exported_wifi: u64,
+    exported_estimated_wifi: u64,
     exported_ble: u64,
     skipped: BTreeMap<&'static str, u64>,
     location_association: &'static str,
@@ -123,6 +124,7 @@ impl<'a> Export<'a> {
                             Some(&row.location),
                         )?;
                         self.report.exported_wifi += 1;
+                        self.report.exported_estimated_wifi += u64::from(row.estimated);
                     } else {
                         self.writer.write_ble(
                             &row.address,
@@ -153,6 +155,7 @@ impl<'a> Export<'a> {
 }
 struct Row {
     wifi: bool,
+    estimated: bool,
     address: String,
     name: String,
     auth: String,
@@ -346,6 +349,81 @@ fn packet_manufacturer(record: &StoredRecord) -> Result<u16, &'static str> {
             .ok_or("incomplete_or_invalid_ble_packet"),
     }
 }
+fn eligible_alfa(record: &StoredRecord) -> Result<Row, &'static str> {
+    let p = &record.payload;
+    let event: crate::external_wifi::Beacon =
+        serde_json::from_value(p.clone()).map_err(|_| "invalid_estimate_provenance")?;
+    if event.schema_version != 1
+        || event.source != "mt7610u-lab"
+        || event.rssi_dbm.is_some()
+        || event.rssi_validated
+        || event.full_calibration
+        || event.rssi_estimate_basis != "mt76_eeprom_formula"
+    {
+        return Err("invalid_estimate_provenance");
+    }
+    let fields = [
+        "signal_strength_dbm",
+        "signal_strength_validation",
+        "signal_strength_calibration",
+        "signal_strength_basis",
+    ];
+    if fields.iter().any(|key| p.get(*key).is_some())
+        && (p.get("signal_strength_dbm") != p.get("estimated_rssi_dbm")
+            || p["signal_strength_validation"] != "unvalidated"
+            || p["signal_strength_calibration"] != "not_fully_calibrated"
+            || p["signal_strength_basis"] != "mt76_eeprom_formula")
+    {
+        return Err("invalid_estimate_provenance");
+    }
+    let mac = address(&p["bssid"], true).ok_or("missing_or_invalid_address")?;
+    if p["rssi_available"] == false || p["advertisement"]["rssi_available"] == false {
+        return Err("missing_or_invalid_signal");
+    }
+    let rssi = event
+        .estimated_rssi_dbm
+        .filter(|&v| v < 0 && v != i8::MIN)
+        .ok_or("missing_or_invalid_signal")?;
+    if !crate::external_wifi::supported_receive_channel(event.receive_channel)
+        || event
+            .advertised_channel
+            .is_some_and(|v| !crate::external_wifi::advertised_channel(v))
+    {
+        return Err("invalid_channel");
+    }
+    // WiGLE describes the AP's advertised channel, not the scanner's dwell.
+    let channel = event.advertised_channel.unwrap_or(event.receive_channel);
+    let frequency = if channel == 14 {
+        2484
+    } else if channel <= 13 {
+        2407 + 5 * u32::from(channel)
+    } else {
+        5000 + 5 * u32::from(channel)
+    };
+    if event.ssid_bytes.as_ref().is_some_and(|v| v.len() > 32) {
+        return Err("invalid_name");
+    }
+    let name = event
+        .ssid_bytes
+        .as_deref()
+        .and_then(|v| std::str::from_utf8(v).ok())
+        .unwrap_or("")
+        .to_owned();
+    let (location, seen) = location(&p["receiver_location"], record.received_at_us)?;
+    Ok(Row {
+        wifi: true,
+        estimated: true,
+        address: mac,
+        name,
+        auth: String::new(),
+        seen,
+        channel,
+        frequency,
+        rssi,
+        manufacturer: 0,
+        location,
+    })
+}
 fn eligible(record: &StoredRecord) -> Result<Row, &'static str> {
     let p = &record.payload;
     if p["type"].as_str() != Some(record.kind.as_str()) {
@@ -355,7 +433,7 @@ fn eligible(record: &StoredRecord) -> Result<Row, &'static str> {
         return Err("replay_or_capture_time_unassociated");
     }
     if record.kind == "external_wifi_observation" {
-        return Err("unvalidated_signal");
+        return eligible_alfa(record);
     }
     let wifi = match record.kind.as_str() {
         "wifi_observation" => true,
@@ -425,6 +503,7 @@ fn eligible(record: &StoredRecord) -> Result<Row, &'static str> {
     };
     Ok(Row {
         wifi,
+        estimated: false,
         address: mac,
         name: name.into(),
         auth: auth.into(),
@@ -671,7 +750,7 @@ mod tests {
             (
                 "type",
                 json!("external_wifi_observation"),
-                "unvalidated_signal",
+                "invalid_estimate_provenance",
             ),
             ("type", json!("scanner_health"), "unsupported_record_type"),
             ("receiver_location", Value::Null, "missing_location"),
@@ -690,7 +769,7 @@ mod tests {
         assert_eq!(eligible(&record(p)).err(), Some("unvalidated_signal"));
     }
     #[test]
-    fn persisted_alfa_signal_is_numeric_or_null_without_promoting_estimates() {
+    fn persisted_alfa_signal_retains_provenance_and_exports_only_valid_estimates() {
         for estimate in [json!(-128), json!(-80), json!(0), json!(127), Value::Null] {
             let producer = json!({"schema_version":1,"type":"beacon","source":"mt7610u-lab","session_id":"synthetic","sequence":0,"bssid":"02:00:00:00:00:01","ssid_bytes":[],"advertised_channel":1,"receive_channel":1,"elapsed_ms":1,"observed_at_unix_ms":1,"dwell_elapsed_ms":1,"channel_epoch":0,"rssi_dbm":null,"estimated_rssi_dbm":estimate,"rssi_validated":false,"rssi_estimate_basis":"mt76_eeprom_formula","raw_rssi":[186,0,0,0],"full_calibration":false});
             let event = crate::external_wifi::SessionValidator::default()
@@ -703,7 +782,8 @@ mod tests {
                 &airhound::mac_index::MacIndex::from_defaults(),
             )
             .unwrap();
-            let normalized: Value = serde_json::from_slice(&bytes).unwrap();
+            let mut normalized: Value = serde_json::from_slice(&bytes).unwrap();
+            normalized["receiver_location"] = payload()["receiver_location"].clone();
             let f = Fixture::new();
             let run = setup(&f, RecordingMode::Live, true, vec![normalized.clone()]);
             let reader = Reader::open(&f.0.join("db.sqlite")).unwrap();
@@ -728,8 +808,70 @@ mod tests {
                 assert_eq!(retained[key], producer[key], "producer field {key} changed");
             }
             let report = database(&f.0.join("db.sqlite"), &run, &f.0.join("out.csv")).unwrap();
-            assert_eq!(report.exported_wifi, 0);
-            assert_eq!(report.skipped["unvalidated_signal"], 1);
+            let accepted = estimate == json!(-80);
+            assert_eq!(report.exported_wifi, u64::from(accepted));
+            assert_eq!(report.exported_estimated_wifi, u64::from(accepted));
+            if !accepted {
+                assert_eq!(report.skipped["missing_or_invalid_signal"], 1);
+            }
+            // Legacy records with no normalized fields use the same retained evidence.
+            let mut legacy = normalized.clone();
+            for key in [
+                "signal_strength_dbm",
+                "signal_strength_validation",
+                "signal_strength_calibration",
+                "signal_strength_basis",
+            ] {
+                legacy.as_object_mut().unwrap().remove(key);
+            }
+            assert_eq!(eligible(&record(legacy)).is_ok(), accepted);
+            if accepted {
+                let row = eligible(&record(normalized.clone())).unwrap();
+                assert_eq!((row.channel, row.frequency, row.rssi), (1, 2412, -80));
+                assert_eq!(row.address, "02:00:00:00:00:01");
+                let csv_bytes = std::fs::read(f.0.join("out.csv")).unwrap();
+                let first_line = csv_bytes.iter().position(|&b| b == b'\n').unwrap() + 1;
+                let mut csv = csv::Reader::from_reader(&csv_bytes[first_line..]);
+                let csv_row = csv.records().next().unwrap().unwrap();
+                assert_eq!(
+                    (&csv_row[0], &csv_row[4], &csv_row[5], &csv_row[6]),
+                    ("02:00:00:00:00:01", "1", "2412", "-80")
+                );
+                let mut five_ghz = normalized.clone();
+                five_ghz["receive_channel"] = json!(36);
+                five_ghz["advertised_channel"] = Value::Null;
+                let five = eligible(&record(five_ghz)).unwrap();
+                assert_eq!((five.channel, five.frequency), (36, 5180));
+                for (advertised, expected_frequency) in [(6, 2437), (14, 2484), (177, 5885)] {
+                    let mut off_channel = normalized.clone();
+                    off_channel["advertised_channel"] = json!(advertised);
+                    let row = eligible(&record(off_channel)).unwrap();
+                    assert_eq!(
+                        (row.channel, row.frequency),
+                        (advertised, expected_frequency)
+                    );
+                }
+
+                for (key, bad) in [
+                    ("signal_strength_dbm", json!(-70)),
+                    ("rssi_validated", json!(true)),
+                    ("full_calibration", json!(true)),
+                    ("rssi_estimate_basis", json!("unknown")),
+                    ("bssid", json!("01:00:00:00:00:01")),
+                    ("receive_channel", json!(0)),
+                    ("advertised_channel", json!(0)),
+                    ("receiver_location", Value::Null),
+                    ("rssi_available", json!(false)),
+                    ("advertisement", json!({"rssi_available":false})),
+                ] {
+                    let mut invalid = normalized.clone();
+                    invalid[key] = bad;
+                    assert!(
+                        eligible(&record(invalid)).is_err(),
+                        "accepted invalid {key}"
+                    );
+                }
+            }
         }
     }
     #[test]

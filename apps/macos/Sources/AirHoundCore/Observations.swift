@@ -22,9 +22,7 @@ public struct Observation: Identifiable, Sendable {
       ?? "Not reported"
   }
   public var signalQuality: String {
-    if estimatedRSSI != nil && rssi == nil { return "Estimated · unvalidated" }
-    return rssi == nil
-      ? "Not reported" : (reportedSignalValidated == true ? "Validated RSSI" : "Reported RSSI")
+    reportedFullCalibration.map { $0 ? "Full" : "Not fully calibrated" } ?? "Not reported"
   }
   public var signalBasis: String {
     if estimatedRSSI != nil { return "MT7610U mt76 EEPROM formula estimate" }
@@ -34,7 +32,7 @@ public struct Observation: Identifiable, Sendable {
     guard let signalStrength else { return "Unknown" }
     if estimatedRSSI != nil && rssi == nil {
       return
-        "\(signalStrength) dBm — \(signalBasis); \(signalValidation.lowercased()), \(signalCalibration.lowercased())"
+        "\(signalStrength) dBm — \(signalBasis); \(signalCalibration.lowercased())"
     }
     return "\(signalStrength) dBm"
   }

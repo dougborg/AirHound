@@ -95,8 +95,8 @@ standard macOS executable includes private address lookup; build with
 - The optional ALFA MT7610U receiver remains experimental: MCU calibration
   timeouts interrupted the attempted endurance run; sustained operation,
   unplug/sleep recovery, RF parity and RSSI calibration are not established.
-  The Mac app labels MT7610U signal estimates. Saved WiGLE exports exclude
-  these estimates because the receiver lacks calibrated RSSI.
+  The Mac app shows numeric MT7610U strength and separate calibration status.
+  Saved WiGLE exports include eligible estimates and report their count.
 - Firmware and desktop typed BLE matching still have parity work outstanding.
   M5 no_std intentionally excludes WiFi Remote ID. Known-transmitter Remote ID
   acceptance and broader signature provenance/false-positive audits remain open.

@@ -89,7 +89,7 @@ final class EstimatedSignalTests: XCTestCase {
     object["signal_strength_basis"] = "mt76_eeprom_formula"
     let row = try decode(object)
     XCTAssertEqual(row.signalStrength, -42)
-    XCTAssertEqual(row.signalQuality, "Estimated · unvalidated")
+    XCTAssertEqual(row.signalQuality, "Not fully calibrated")
     XCTAssertNil(row.rssi)
     for (key, value) in [
       ("signal_strength_dbm", -41 as Any), ("signal_strength_validation", "validated"),
@@ -122,7 +122,7 @@ final class EstimatedSignalTests: XCTestCase {
     let row = try decode(["type": "wifi_observation", "rssi": -60])
     XCTAssertEqual(row.signalValidation, "Not reported")
     XCTAssertEqual(row.signalCalibration, "Not reported")
-    XCTAssertEqual(row.signalQuality, "Reported RSSI")
+    XCTAssertEqual(row.signalQuality, "Not reported")
   }
   func testProducerInt8BoundariesArePreservedAsEstimates() throws {
     for value in [-128, 0, 127] {

@@ -150,7 +150,9 @@ Sort/filter observations by receiver, protocol, text or match. The inspector
 retains the backend's signature/evidence object and original JSON. Native Wi-Fi,
 BLE advertisements, CatSniffer BLE packets and ALFA observations are supported.
 Unknown events and lifecycle records are not presented as duplicate observations.
-Missing signal and unvalidated ALFA RSSI stay unknown. BLE platform identifiers
+The signal column sorts measured and estimated dBm together. Calibration is shown
+separately. Missing values stay unknown. Saved WiGLE export counts included
+MT7610U estimates separately in the summary. BLE platform identifiers
 are not converted to MAC addresses. A match is evidence, not confirmed identity.
 
 **Export Archive** writes a consistent standalone SQLite snapshot of all stored

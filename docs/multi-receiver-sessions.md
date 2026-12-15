@@ -165,8 +165,8 @@ not upgrade incomplete payloads or unvalidated radio metadata. Native WiFi emits
 Do not count an observation and its associated match records as separate captures.
 
 WiGLE CSV remains the existing combined address-bearing export, without a receiver
-column. Keep NDJSON alongside it when source attribution matters. Existing export
-rules still exclude UUID-only BLE and unvalidated external WiFi signal estimates.
+column. Keep NDJSON alongside it when source attribution matters. Saved export
+excludes UUID-only BLE and counts eligible MT7610U signal estimates separately.
 Replay preserves historical capture time and never receives a current GPS fix.
 Live receivers share the session location provider; use that only for receivers
 co-located with that provider.
