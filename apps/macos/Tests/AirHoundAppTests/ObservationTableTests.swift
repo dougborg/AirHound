@@ -53,7 +53,11 @@ final class ObservationTableTests: XCTestCase {
       let cell = try XCTUnwrap(
         coordinator.tableView(coordinator.table, viewFor: column, row: 0) as? NSTableCellView)
       XCTAssertEqual(cell.textField?.stringValue, ObservationColumn.allCases[index].text(rows[0]))
-      XCTAssertEqual(cell.toolTip, cell.textField?.stringValue)
+      if ObservationColumn.allCases[index] == .signal {
+        XCTAssertEqual(cell.toolTip, "-80 dBm")
+      } else {
+        XCTAssertEqual(cell.toolTip, cell.textField?.stringValue)
+      }
     }
     XCTAssertNil(
       coordinator.tableView(
