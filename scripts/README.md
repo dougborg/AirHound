@@ -45,3 +45,5 @@ with floors in [coverage-thresholds.json](../.github/coverage-thresholds.json).
 See the [testing guide](../docs/testing.md) for pinned toolchains, fuzzing and CI.
 Hardware procedures remain explicit manual validation; do not infer a release
 from a successful script exit or a short capture alone.
+
+See [Preview releases](../docs/release-operations.md) for publication, download verification and catalog recovery.

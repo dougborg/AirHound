@@ -1,0 +1,76 @@
+name: Verify published preview
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      RELEASE_PLEASE_APP_PRIVATE_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published preview tag (airhound-vX.Y.Z)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'dougborg/AirHound'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Resolve the published tag and download its assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^airhound-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/preview.json"
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == true and .immutable == true' "$RUNNER_TEMP/preview.json"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/downloads"
+      - name: Verify the public downloads against the tag
+        shell: bash
+        run: |
+          revision=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$revision" HEAD
+          python3 scripts/verify-published-release.py "$RUNNER_TEMP/downloads" "$revision" \
+            "$(git rev-list --count "$revision")" "${TAG#airhound-v}" --metadata "$RUNNER_TEMP/preview.json"
+      - name: Prepare the verified catalog entry
+        id: catalog
+        shell: bash
+        run: |
+          file=website/src/data/releases.json
+          node .github/scripts/catalog-preview.mjs "$RUNNER_TEMP/preview.json" "$TAG" "$file"
+          if ! git diff --quiet -- "$file"; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
+      - name: Mint catalog PR token
+        if: steps.catalog.outputs.changed == 'true'
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose the catalog change
+        if: steps.catalog.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bash .github/scripts/open-catalog-pr.sh
