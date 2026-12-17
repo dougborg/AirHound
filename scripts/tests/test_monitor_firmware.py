@@ -9,6 +9,22 @@ spec.loader.exec_module(module)
 
 
 class MonitorTests(unittest.TestCase):
+    def test_fixed_channel_needs_consistent_ble_reports(self):
+        monitor = module.Monitor('m5stickc_plus2', '0.1.1', expected_ble_channel=37)
+        self.sample(monitor)
+        self.sample(monitor, uptime=60)
+        self.assertFalse(monitor.summary(65)['passed'])
+        report = dict(type='ble', ts=1, mac='02:00:00:00:00:01', name='', rssi=-70, mfr=0)
+        monitor.line(json.dumps(dict(report, configured_scan_channel=37)).encode())
+        self.assertTrue(monitor.summary(65)['passed'])
+        self.assertEqual(monitor.summary(65)['expected_ble_channel'], 37)
+        for patch in ({}, {'configured_scan_channel': 38}, {'configured_scan_channel': 37.0}):
+            sample = module.Monitor('m5stickc_plus2', '0.1.1', expected_ble_channel=37)
+            sample.line(json.dumps(report | patch).encode())
+            self.assertTrue(any('channel' in failure for failure in sample.failures))
+        monitor.line(b'Detected a write to the stack guard value on ProCpu')
+        self.assertFalse(monitor.summary(65)['passed'])
+
     def test_scan_loss_timing_is_separate_from_event_count(self):
         monitor = module.Monitor('m5stickc_plus2', '0.1.1')
         monitor.line(b'INFO - Scan loss timing: first_ms=2100 last_ms=2300')
