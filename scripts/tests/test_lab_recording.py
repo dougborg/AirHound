@@ -81,9 +81,18 @@ class RecordingTests(unittest.TestCase):
     def test_initial_acquisition_and_pause_diagnostics(self):
         before = lab.summarize([page(row(1, fix=None), *active(2))])
         resumed = lab.summarize([page(*active(10))])
-        for p in (page(after=4), page(row(6, "scanner_health", "__airhound_session__"))):
+        for p in (page(after=4), page(row(6, "scanner_health", "__airhound_session__")),
+                  page(row(7, "airhound_device_detection"))):
             paused = lab.summarize([p], start=4)
             lab.verify_lifecycle(before, paused, resumed, EXPECTED)
+
+    def test_legacy_reports_violate_pause(self):
+        before = lab.summarize([page(*active(1))])
+        resumed = lab.summarize([page(*active(10))])
+        for kind in ("wifi", "ble", "drone"):
+            paused = lab.summarize([page(row(5, kind))], start=3)
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "paused"):
+                lab.verify_lifecycle(before, paused, resumed, EXPECTED)
 
     def test_reject_inconsistent_saved_summaries(self):
         before = lab.summarize([page(*active(1))])
