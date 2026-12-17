@@ -23,7 +23,7 @@ struct Args {
 }
 enum Reply {
     Refresh(Result<backend::Snapshot, String>),
-    Validate(Result<serde_json::Value, String>),
+    Validate(Result<serde_json::Value, backend::ValidationError>),
 }
 struct RestoreTerminal;
 impl Drop for RestoreTerminal {
@@ -79,7 +79,12 @@ async fn main() -> io::Result<()> {
                         KeyCode::Tab=>{if app.show_status {app.show_status=false;app.show_validation=false;} else if app.show_validation {app.show_validation=false;app.show_status=true;} else {app.show_validation=true;} app.scroll=0;},
                         KeyCode::Char('r')|KeyCode::F(5) if !app.busy=>{let socket=args.socket.clone();app.begin();jobs.spawn(async move{Reply::Refresh(backend::refresh(&socket).await)});},
                         KeyCode::Char('v') if !app.busy=>{
-                            if let Some(config)=args.session.clone(){let socket=args.socket.clone();app.begin();jobs.spawn(async move{Reply::Validate(backend::validate(&socket,&config).await)});}
+                            if let Some(config)=args.session.clone(){
+                                let socket=args.socket.clone();
+                                let instance=app.snapshot.as_ref().map(|s| s.instance.clone());
+                                app.begin();
+                                jobs.spawn(async move{Reply::Validate(backend::validate(&socket,&config,instance.as_deref()).await)});
+                            }
                             else{app.error=Some("Launch with --session PATH to validate a session".into());}
                         },
                         _=>{}

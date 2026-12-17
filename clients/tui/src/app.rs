@@ -1,4 +1,4 @@
-use crate::backend::Snapshot;
+use crate::backend::{Snapshot, ValidationError};
 use ratatui::{
     layout::{Constraint, Layout},
     style::{Modifier, Style},
@@ -49,6 +49,13 @@ impl App {
                     .selected()
                     .and_then(|d| d["id"].as_str())
                     .map(str::to_owned);
+                if self
+                    .snapshot
+                    .as_ref()
+                    .is_none_or(|old| old.instance != snapshot.instance)
+                {
+                    self.validation = None;
+                }
                 self.snapshot = Some(snapshot);
                 let index = selected_id
                     .and_then(|id| self.devices().iter().position(|d| d["id"] == id))
@@ -63,7 +70,7 @@ impl App {
             }
         }
     }
-    pub fn validated(&mut self, result: Result<Value, String>) {
+    pub fn validated(&mut self, result: Result<Value, ValidationError>) {
         self.busy = false;
         self.show_validation = true;
         self.show_status = false;
@@ -74,7 +81,13 @@ impl App {
             }
             Err(error) => {
                 self.validation = None;
-                self.error = Some(error);
+                self.error = Some(match error {
+                    ValidationError::InstanceChanged => {
+                        self.stale = true;
+                        "Backend changed. Press r to refresh, then v to validate.".into()
+                    }
+                    ValidationError::Request(message) => message,
+                });
             }
         }
     }
@@ -250,6 +263,24 @@ mod tests {
         app.refreshed(Ok(snapshot(&[])));
         assert!(app.selected().is_none());
         app.navigate(true);
+    }
+    #[test]
+    fn validation_is_cleared_on_instance_change() {
+        let mut app = App::default();
+        app.refreshed(Ok(snapshot(&[])));
+        app.validated(Ok(serde_json::json!({"valid":true})));
+        app.refreshed(Ok(snapshot(&[])));
+        assert!(app.validation.is_some());
+        let mut replacement = snapshot(&[]);
+        replacement.instance = "replacement".into();
+        app.refreshed(Ok(replacement));
+        assert!(app.validation.is_none());
+
+        app.validated(Ok(serde_json::json!({"valid":true})));
+        app.validated(Err(ValidationError::InstanceChanged));
+        assert!(app.validation.is_none());
+        assert!(app.stale);
+        assert!(app.error.unwrap().contains("refresh"));
     }
     #[test]
     fn validation_displays_resolved_ble_plan_as_passive_evidence() {

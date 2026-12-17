@@ -61,16 +61,34 @@ async fn read_config(path: &Path) -> io::Result<Value> {
     serde_json::from_slice(&bytes).map_err(io::Error::other)
 }
 
-pub async fn validate(socket: &Path, config: &Path) -> Result<Value, String> {
+#[derive(Debug, PartialEq)]
+pub enum ValidationError {
+    InstanceChanged,
+    Request(String),
+}
+
+pub async fn validate(
+    socket: &Path,
+    config: &Path,
+    expected_instance: Option<&str>,
+) -> Result<Value, ValidationError> {
     tokio::time::timeout(OPERATION_TIMEOUT, async {
-        let config = read_config(config).await.map_err(|e| e.to_string())?;
+        let config = read_config(config)
+            .await
+            .map_err(|e| ValidationError::Request(e.to_string()))?;
         let mut client = Client::connect(socket, REQUEST_TIMEOUT)
             .await
-            .map_err(|e| e.to_string())?;
-        client.validate(config).await.map_err(|e| e.to_string())
+            .map_err(|e| ValidationError::Request(e.to_string()))?;
+        if expected_instance.is_some_and(|id| id != client.hello.instance_id) {
+            return Err(ValidationError::InstanceChanged);
+        }
+        client
+            .validate(config)
+            .await
+            .map_err(|e| ValidationError::Request(e.to_string()))
     })
     .await
-    .map_err(|_| "Validation timed out; press v to retry".to_owned())?
+    .map_err(|_| ValidationError::Request("Validation timed out; press v to retry".to_owned()))?
 }
 
 #[cfg(test)]
@@ -153,6 +171,31 @@ mod tests {
         time.finish().await;
     }
     #[tokio::test(start_paused = true)]
+    async fn changed_instance_does_not_receive_session_json() {
+        use tokio::io::AsyncReadExt;
+        let time = super::test_clock::ManualTime::hold().await;
+        let fixture = Fixture::new();
+        let listener = UnixListener::bind(fixture.socket()).unwrap();
+        let path = fixture.0.join("session.json");
+        std::fs::write(&path, include_str!("../../examples/m5-coordinated.json")).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let request: Request =
+                serde_json::from_slice(&read_frame(&mut stream).await.unwrap()).unwrap();
+            assert!(matches!(request.command, Command::Hello {}));
+            write_frame(&mut stream, &Response::success(request.request_id, hello()))
+                .await
+                .unwrap();
+            assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+        });
+        assert_eq!(
+            validate(&fixture.socket(), &path, Some("previous-service")).await,
+            Err(ValidationError::InstanceChanged)
+        );
+        server.await.unwrap();
+        time.finish().await;
+    }
+    #[tokio::test(start_paused = true)]
     async fn validation_forwards_json_without_a_local_planner() {
         let time = super::test_clock::ManualTime::hold().await;
         let fixture = Fixture::new();
@@ -190,10 +233,11 @@ mod tests {
             .await
             .unwrap();
         });
-        assert!(validate(&fixture.socket(), &path)
-            .await
-            .unwrap_err()
-            .contains("invalid primary channel"));
+        assert!(
+            matches!(validate(&fixture.socket(), &path, Some("fake-service")).await,
+                Err(ValidationError::Request(message)) if message.contains("invalid primary channel")
+            )
+        );
         server.await.unwrap();
         time.finish().await;
     }
