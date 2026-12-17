@@ -38,7 +38,10 @@ The client requests `hello`, `status`, `devices.list` and `session.validate` onl
 It presents backend candidate states and diagnostics without upgrading them to
 working-radio claims. Failed refreshes keep the prior inventory labeled stale;
 selection follows stable device ID across reordered refreshes. Validation results
-are separate from inventory and never imply a live session.
+are separate from inventory and never imply a live session. When inventory is
+present, the TUI checks the service instance ID before sending session JSON.
+If the backend restarts, refresh with **r** and validate again with **v**.
+Refreshing with a new instance clears previous validation results.
 
 One request operation runs at a time. The shared client enforces a twenty-second
 request deadline and 1 MiB framing bound; complete refresh/validation operations
