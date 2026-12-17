@@ -302,9 +302,19 @@ async fn connection(mut stream: UnixStream, backend: Arc<dyn Backend>, hello: Ar
                 ErrorCode::HandshakeRequired,
                 "send hello before other commands",
             )),
-            Command::Status {} => Ok(
-                json!({"instance_id": hello.instance_id, "mode":if backend.capture_enabled() { "capture_control" } else { "passive_control" }, "capture_control":backend.capture_enabled(), "methods": METHODS, "build":crate::build_info::current(), "location_providers":["gpsd", "managed_gpsd"], "session_sources":["marauder_capture", "flipper_marauder", "rayhunter"], "rayhunter_transports":["configured_loopback", "managed_adb_usb"], "managed_helpers":crate::managed_helpers::default_status()}),
-            ),
+            Command::Status {} => Ok(json!({
+                "instance_id": hello.instance_id,
+                "mode": if backend.capture_enabled() { "capture_control" } else { "passive_control" },
+                "capture_control": backend.capture_enabled(),
+                "methods": METHODS,
+                "build": crate::build_info::current(),
+                "location_providers": ["gpsd", "managed_gpsd"],
+                "session_capability_scope": "session_schema",
+                "session_sources": crate::session::SOURCE_KINDS,
+                "airhound_serial_ble_scan_modes": crate::session::BleScan::MODES,
+                "rayhunter_transports": ["configured_loopback", "managed_adb_usb"],
+                "managed_helpers": crate::managed_helpers::default_status()
+            })),
             Command::Capture { action } => bounded(backend.capture(action)).await,
             command @ (Command::ProfilesList {}
             | Command::ProfilesLoad { .. }
@@ -518,7 +528,29 @@ mod tests {
                 }))
             ));
             drop(a);
-            assert_eq!(b.status().await.unwrap()["capture_control"], false);
+            let status = b.status().await.unwrap();
+            assert_eq!(status["capture_control"], false);
+            assert_eq!(status["session_capability_scope"], "session_schema");
+            assert_eq!(
+                status["session_sources"],
+                json!([
+                    "marauder_capture",
+                    "flipper_marauder",
+                    "rayhunter",
+                    "native_ble",
+                    "native_wifi",
+                    "linux_wifi",
+                    "airhound_serial",
+                    "sniffle",
+                    "external_wifi",
+                    "ble_pcap",
+                    "wifi_pcap"
+                ])
+            );
+            assert_eq!(
+                status["airhound_serial_ble_scan_modes"],
+                json!(["automatic", "fixed", "rotating", "coordinated"])
+            );
             assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
             stop.send(()).unwrap();
             task.await.unwrap();

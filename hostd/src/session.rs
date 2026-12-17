@@ -89,6 +89,21 @@ pub struct ReceiverConfig {
     pub source: Source,
 }
 
+/// Session schema tags advertised by status, independent of host platform and hardware.
+pub(crate) const SOURCE_KINDS: &[&str] = &[
+    "marauder_capture",
+    "flipper_marauder",
+    "rayhunter",
+    "native_ble",
+    "native_wifi",
+    "linux_wifi",
+    "airhound_serial",
+    "sniffle",
+    "external_wifi",
+    "ble_pcap",
+    "wifi_pcap",
+];
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Source {
@@ -196,6 +211,8 @@ pub enum BleScan {
 }
 
 impl BleScan {
+    pub(crate) const MODES: &[&str] = &["automatic", "fixed", "rotating", "coordinated"];
+
     /// The serial protocol accepts only concrete plans. Resolve coordination
     /// before creating any receiver tasks.
     pub fn plan(&self) -> io::Result<airhound::ble_plan::Plan> {
