@@ -75,4 +75,90 @@ final class M5ScanSettingsTests: XCTestCase {
       XCTAssertEqual(session.plannedReceivers.first?.source["ble_scan"], value)
     }
   }
+
+  func testLegacyAndExplicitModeSupportPreserveImports() throws {
+    let session = SessionModel()
+    session.connected = true
+    session.captureEnabled = true
+    session.configText =
+      #"{"version":1,"receivers":[{"id":"m5","source":{"kind":"airhound_serial","baud":460800,"port":"fixture","ble_scan":{"mode":"rotating","channels":[39,37],"dwell_ms":250}}}]}"#
+    session.m5ScanModes = SessionModel.advertisedM5Modes(.object([:]))
+    XCTAssertNil(session.m5ScanModes)
+    XCTAssertTrue(session.supportsM5(.rotating))
+    XCTAssertNil(session.startUnavailableReason)
+    let original = session.configText
+    session.m5ScanModes = SessionModel.advertisedM5Modes(
+      .object([
+        "airhound_serial_ble_scan_modes": .array([.string("fixed")])
+      ]))
+    XCTAssertNotNil(session.startUnavailableReason)
+    XCTAssertFalse(session.supportsM5(.rotating))
+    session.setM5Mode(id: "m5", mode: .automatic)
+    session.setM5Rotation(id: "m5", field: "dwell_ms", text: "1000")
+    XCTAssertEqual(session.configText, original)
+    session.setM5Mode(id: "m5", mode: .fixed(38))
+    XCTAssertNil(session.startUnavailableReason)
+    XCTAssertEqual(session.plannedReceivers.first?.source["ble_scan"], M5ScanMode.fixed(38).plan)
+    session.m5ScanModes = SessionModel.advertisedM5Modes(
+      .object([
+        "airhound_serial_ble_scan_modes": .array([])
+      ]))
+    XCTAssertNotNil(session.startUnavailableReason)
+    session.setM5Mode(id: "m5", mode: .listen)
+    XCTAssertNil(session.startUnavailableReason)
+    XCTAssertNil(session.plannedReceivers.first?.source["ble_scan"])
+    session.disconnect()
+    XCTAssertNil(session.m5ScanModes)
+  }
+
+  func testCoordinatedIdentityRequiresExactStartAndResolution() throws {
+    let session = SessionModel()
+    session.connected = true
+    let request =
+      #"{"version":1,"receivers":[{"id":"m5","source":{"kind":"airhound_serial","baud":460800,"port":"fixture","ble_scan":{"mode":"coordinated"}}}]}"#
+    let receipt = try JSONDecoder().decode(
+      JSONValue.self,
+      from: Data(
+        #"{"active":true,"run_id":"run-1","receiver_health":{"receivers":[{"id":"m5","receiver":{"adapter_info":"actual"}}]}}"#
+          .utf8))
+    func stored(_ plan: String, id: String = "run-1") throws -> StoredRun {
+      try JSONDecoder().decode(
+        StoredRun.self,
+        from: Data(
+          #"{"id":"\#(id)","state":"recording","mode":"live","started_at_us":0,"record_count":0,"config":{"session":\#(plan)}}"#
+            .utf8))
+    }
+    for assignment in [
+      #"{"mode":"fixed","channel":38}"#, #"{"mode":"rotating","channels":[37,39],"dwell_ms":1000}"#,
+    ] {
+      let plan = request.replacingOccurrences(of: #"{"mode":"coordinated"}"#, with: assignment)
+      let run = try stored(plan)
+      session.configText = request
+      session.runs = [run]
+      session.recordStart(receipt, request: Data(request.utf8), resolved: nil)
+      XCTAssertNil(session.currentReceiverIdentity(id: "m5"))
+      session.recordStart(receipt, request: Data(request.utf8), resolved: run.config["session"])
+      XCTAssertEqual(session.currentReceiverIdentity(id: "m5")?["adapter_info"], .string("actual"))
+      session.runs = [
+        try stored(
+          plan.replacingOccurrences(of: assignment, with: #"{"mode":"fixed","channel":37}"#))
+      ]
+      XCTAssertNil(session.currentReceiverIdentity(id: "m5"))
+      session.runs = [run]
+      session.configText = request + " "
+      XCTAssertNil(session.currentReceiverIdentity(id: "m5"))
+      session.configText = request
+      session.runs = [try stored(plan, id: "other")]
+      guard case .object(var other) = receipt else { return XCTFail() }
+      other["run_id"] = .string("other")
+      session.capture = .object(other)
+      XCTAssertNil(session.currentReceiverIdentity(id: "m5"))
+      session.capture = receipt
+      let changed = try stored(plan.replacingOccurrences(of: "fixture", with: "other"))
+      session.runs = [changed]
+      XCTAssertNil(session.currentReceiverIdentity(id: "m5"))
+      session.recordStart(receipt, request: Data(request.utf8), resolved: changed.config["session"])
+      XCTAssertNil(session.currentReceiverIdentity(id: "m5"))
+    }
+  }
 }

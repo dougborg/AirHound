@@ -81,6 +81,7 @@ struct SessionView: View {
               Button("Import Plan…") { importPlan() }.disabled(!session.canEditPlan)
             }
             if let validation = session.validation {
+              Text("Plan validated. Receiver readiness is checked when capture starts.")
               if let coverage = validation.coverage {
                 Text("Planned BLE coverage").font(.headline)
                 ForEach(coverage.channels, id: \.channel) { row in

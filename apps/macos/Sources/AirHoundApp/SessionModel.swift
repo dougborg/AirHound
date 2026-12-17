@@ -11,6 +11,8 @@ final class SessionModel: ObservableObject {
     didSet {
       if !connected {
         gpsIdentifications = [:]
+        m5ScanModes = nil
+        startedPlan = nil
         validation = nil
       }
     }
@@ -33,6 +35,8 @@ final class SessionModel: ObservableObject {
   @Published var setupsAvailable = false
   @Published var setupError: String?
   @Published var locationProviders: [String] = []
+  @Published var m5ScanModes: Set<String>?
+  private var startedPlan: (runID: String, request: Data, resolved: JSONValue)?
   @Published var sessionSources: [String] = []
   @Published var rayhunterTransports: [String] = []
   @Published var backendBuild: String?
@@ -129,6 +133,7 @@ final class SessionModel: ObservableObject {
       guard let client = self.client else { return }
       let status = try JSONDecoder().decode(JSONValue.self, from: await client.request(["status"]))
       self.captureEnabled = status["capture_control"] == .bool(true)
+      self.m5ScanModes = Self.advertisedM5Modes(status)
       self.backendBuild = status["build"]?["display_version"]?.string
       if case .array(let sources) = status["session_sources"] {
         self.sessionSources = sources.compactMap(\.string)
@@ -284,7 +289,7 @@ final class SessionModel: ObservableObject {
     if userActionQueued { return "Your action is waiting for the current status update." }
     if busy && !polling { return "Wait for the current operation to finish." }
     if configText.isEmpty { return "Load a saved setup or select receivers to create a scan plan." }
-    return nil
+    return hasPendingStart ? nil : unsupportedM5Reason
   }
 
   var canEditPlan: Bool {
@@ -297,24 +302,49 @@ final class SessionModel: ObservableObject {
     return (try? PlanEditing.receivers(in: config)) ?? []
   }
 
+  func recordStart(_ receipt: JSONValue, request: Data, resolved: JSONValue?) {
+    capture = receipt
+    startedPlan = nil
+    if let id = receipt["run_id"]?.string, let resolved {
+      startedPlan = (id, request, resolved)
+    }
+  }
+
   func currentReceiverIdentity(id: String) -> JSONValue? {
     guard connected, isActive, let activeID,
       let planSource = plannedReceivers.first(where: { $0.id == id })?.source,
       let run = runs.first(where: { $0.id == activeID }),
       case .array(let configured) = run.config["session"]?["receivers"],
       let activeSource = configured.first(where: { $0["id"]?.string == id })?["source"],
-      identitySourcesMatch(planSource, activeSource),
+      identitySourcesMatch(planSource, activeSource, run: run),
       case .array(let receivers) = capture?["receiver_health"]?["receivers"]
     else { return nil }
     return receivers.first { $0["id"]?.string == id }?["receiver"]
   }
 
-  private func identitySourcesMatch(_ planned: JSONValue, _ active: JSONValue) -> Bool {
+  private func identitySourcesMatch(_ planned: JSONValue, _ active: JSONValue, run: StoredRun)
+    -> Bool
+  {
     guard case .object(var expected) = planned, case .object(var actual) = active else {
       return false
     }
     expected = expected.filter { $0.value != .null }
     actual = actual.filter { $0.value != .null }
+    // A coordinated request is stored as a concrete assignment. Only use the
+    // backend resolution for the exact submitted plan and resulting run.
+    if expected["kind"] == .string("airhound_serial"),
+      expected["ble_scan"] == M5ScanMode.coordinated.plan
+    {
+      guard let startedPlan, startedPlan.runID == run.id,
+        startedPlan.request == Data(configText.utf8),
+        startedPlan.resolved == run.config["session"],
+        let scan = actual["ble_scan"]
+      else { return false }
+      switch M5ScanMode(scan) {
+      case .fixed, .rotating: expected["ble_scan"] = scan
+      default: return false
+      }
+    }
     // The service assigns an omitted Sniffle channel. All explicit source fields,
     // including helper/module paths and endpoint, must still match the stored run.
     if expected["kind"] == .string("sniffle") {
@@ -602,18 +632,26 @@ final class SessionModel: ObservableObject {
     if let operation { perform(operation) }
   }
 
+  private func validateSubmittedPlan(
+    _ config: Data, client: BackendClient, connection: UUID, unsupported: String?
+  ) async throws -> JSONValue? {
+    validation = nil
+    if let unsupported { throw ModelError.invalid(unsupported) }
+    let value = try await client.validate(config: config)
+    try requireCurrent(client, epoch: connection)
+    if Data(configText.utf8) == config { validation = try PlanValidation(value) }
+    return value["resolved_config"]
+  }
+
   func validate() {
     guard let client else { return }
     let config = Data(configText.utf8)
     let connection = connectionEpoch
+    let unsupported = unsupportedM5Reason
     submitUserAction {
       try self.requireCurrent(client, epoch: connection)
-      self.validation = nil
-      let value = try await client.validate(config: config)
-      try self.requireCurrent(client, epoch: connection)
-      guard Data(self.configText.utf8) == config else { return }
-      self.validation = try PlanValidation(value)
-      self.message = "Plan validated. Receiver readiness is checked when capture starts."
+      _ = try await self.validateSubmittedPlan(
+        config, client: client, connection: connection, unsupported: unsupported)
     }
   }
 
@@ -621,6 +659,7 @@ final class SessionModel: ObservableObject {
     guard let client else { return }
     let config = Data(configText.utf8)
     let connection = connectionEpoch
+    let unsupported = unsupportedM5Reason
     submitUserAction {
       try self.requireCurrent(client, epoch: connection)
       guard self.captureEnabled, !self.isActive || self.hasPendingStart else {
@@ -633,14 +672,20 @@ final class SessionModel: ObservableObject {
           "A previous start has an uncertain outcome. Reconnect and check the active recording before changing the plan."
         )
       }
-      if self.pendingConfig == nil { _ = try await client.validate(config: config) }
+      var resolved: JSONValue?
+      if self.pendingConfig == nil {
+        resolved = try await self.validateSubmittedPlan(
+          config, client: client, connection: connection, unsupported: unsupported)
+      }
       try self.requireCurrent(client, epoch: connection)
       let store = PendingStartStore(socket: client.socket)
       let pending = try store.prepare(socket: client.socket, config: config)
       self.pendingConfig = pending.config
       self.pendingSocket = pending.socket
       self.requestID = pending.requestID
-      self.capture = try await client.start(config: config, requestID: pending.requestID)
+      let receipt = try await client.start(config: config, requestID: pending.requestID)
+      try self.requireCurrent(client, epoch: connection)
+      self.recordStart(receipt, request: config, resolved: resolved)
       try store.clear(pending)
       self.pendingConfig = nil
       self.pendingSocket = nil

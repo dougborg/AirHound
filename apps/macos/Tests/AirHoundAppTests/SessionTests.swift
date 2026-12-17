@@ -148,6 +148,11 @@ final class SessionTests: XCTestCase {
     replacement.finishBackgroundRefresh()
     try await waitIdle(replacement)
     XCTAssertNil(replacement.error)
+    XCTAssertNil(replacement.validation, "The submitted plan no longer matches the editor")
+    replacement.configText = String(decoding: liveConfig, as: UTF8.self)
+    replacement.validate()
+    try await waitIdle(replacement)
+    XCTAssertNil(replacement.error)
     XCTAssertNotNil(replacement.validation)
     for startIntent in [false, true] {
       replacement.configText = String(decoding: liveConfig, as: UTF8.self)
