@@ -66,8 +66,37 @@ enum M5ScanMode: Hashable {
 }
 
 extension SessionModel {
+  static func advertisedM5Modes(_ status: JSONValue) -> Set<String>? {
+    guard let modes = status["airhound_serial_ble_scan_modes"] else { return nil }
+    guard case .array(let values) = modes else { return [] }
+    return Set(values.compactMap(\.string))
+  }
+
+  func supportsM5(_ mode: M5ScanMode) -> Bool {
+    guard let name = mode.plan?["mode"]?.string else { return mode == .listen }
+    return m5ScanModes?.contains(name) ?? true
+  }
+
+  var unsupportedM5Reason: String? {
+    guard let m5ScanModes else { return nil }
+    for receiver in plannedReceivers where receiver.kind == "airhound_serial" {
+      if let mode = receiver.source["ble_scan"]?["mode"]?.string, !m5ScanModes.contains(mode) {
+        return
+          "The service does not support the BLE scan mode for \(receiver.id). Choose another mode."
+      }
+    }
+    return nil
+  }
+
+  func setM5Mode(id: String, mode: M5ScanMode) {
+    guard supportsM5(mode), let receiver = plannedReceivers.first(where: { $0.id == id }),
+      receiver.kind == "airhound_serial", M5ScanMode(receiver.source["ble_scan"]) != mode
+    else { return }
+    planSourceField(id: id, field: "ble_scan", value: mode.plan)
+  }
+
   func setM5Rotation(id: String, field: String, text: String) {
-    guard let receiver = plannedReceivers.first(where: { $0.id == id }),
+    guard supportsM5(.rotating), let receiver = plannedReceivers.first(where: { $0.id == id }),
       receiver.kind == "airhound_serial", M5ScanMode(receiver.source["ble_scan"]) == .rotating,
       case .object(var scan) = receiver.source["ble_scan"]
     else { return }
@@ -86,23 +115,31 @@ struct M5ScanSettings: View {
       "M5 BLE scan",
       selection: Binding(
         get: { mode },
-        set: {
-          guard $0 != mode, $0 != .custom else { return }
-          session.planSourceField(id: receiver.id, field: "ble_scan", value: $0.plan)
-        })
+        set: { session.setM5Mode(id: receiver.id, mode: $0) })
     ) {
       Text("Listen only").tag(M5ScanMode.listen)
-      Text("Automatic").tag(M5ScanMode.automatic)
+      Text("Automatic").tag(M5ScanMode.automatic).disabled(!session.supportsM5(.automatic))
       ForEach(37...39, id: \.self) { channel in
-        Text("Fixed · \(channel)").tag(M5ScanMode.fixed(Int64(channel)))
+        Text("Fixed · \(channel)").tag(M5ScanMode.fixed(Int64(channel))).disabled(
+          !session.supportsM5(.fixed(Int64(channel))))
       }
-      Text("Rotating").tag(M5ScanMode.rotating)
-      Text("Coordinated").tag(M5ScanMode.coordinated)
+      Text("Rotating").tag(M5ScanMode.rotating).disabled(!session.supportsM5(.rotating))
+      Text("Coordinated").tag(M5ScanMode.coordinated).disabled(!session.supportsM5(.coordinated))
       if mode == .custom { Text("Advanced JSON").tag(M5ScanMode.custom) }
     }
+    if session.connected && session.m5ScanModes == nil {
+      Text(
+        "This service does not report supported M5 scan modes. Validate the plan before starting."
+      )
+      .font(.caption).foregroundStyle(.secondary)
+    } else if mode != .custom && !session.supportsM5(mode) {
+      Text("This service does not support the selected mode. Choose another mode to start.")
+        .font(.caption).foregroundStyle(.orange)
+    }
     if mode == .rotating {
-      TextField("Channel order", text: rotation("channels"))
-      TextField("Dwell (ms)", text: rotation("dwell_ms"))
+      TextField("Channel order", text: rotation("channels")).disabled(
+        !session.supportsM5(.rotating))
+      TextField("Dwell (ms)", text: rotation("dwell_ms")).disabled(!session.supportsM5(.rotating))
     }
     Group {
       switch mode {
