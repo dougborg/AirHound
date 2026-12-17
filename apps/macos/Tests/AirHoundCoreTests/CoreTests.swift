@@ -107,6 +107,33 @@ final class CoreTests: XCTestCase {
     XCTAssertNil(row.rssi)
     XCTAssertEqual(row.address, "02:00:00:00:00:03")
   }
+  func testConfiguredBLEChannelIsLabeledWithoutInferringFrequency() throws {
+    for channel in 37...39 {
+      let value = #"{"type":"ble_observation","configured_scan_channel":\#(channel)}"#
+      let row = try XCTUnwrap(Recording.decode(Data(value.utf8)).observations.first)
+      XCTAssertEqual(row.channel, "\(channel) (configured)")
+      XCTAssertEqual(row.frequency, "Not reported")
+    }
+  }
+  func testConfiguredBLEChannelNeverOverridesReportedChannels() throws {
+    for key in ["receive_channel", "channel"] {
+      let value = #"{"type":"ble_observation","configured_scan_channel":37,"\#(key)":0}"#
+      let row = try XCTUnwrap(Recording.decode(Data(value.utf8)).observations.first)
+      XCTAssertEqual(row.channel, "0")
+    }
+  }
+  func testConfiguredBLEChannelRequiresValidBLEConfiguration() throws {
+    for value in ["null", "true", "36", "40", "37.5", #""37""#] {
+      let line = #"{"type":"ble_observation","configured_scan_channel":\#(value)}"#
+      let row = try XCTUnwrap(Recording.decode(Data(line.utf8)).observations.first)
+      XCTAssertEqual(row.channel, "Not reported")
+    }
+    for type in ["wifi_observation", "ble_packet_observation"] {
+      let line = #"{"type":"\#(type)","configured_scan_channel":37}"#
+      let row = try XCTUnwrap(Recording.decode(Data(line.utf8)).observations.first)
+      XCTAssertEqual(row.channel, "Not reported")
+    }
+  }
   func testPacketObservationRetainsSourceAndUnknownDetection() throws {
     let value =
       #"{"type":"ble_packet_observation","source_id":"catsniffer-A","address":null,"name":"","rssi":null,"channel":38,"phy":"coded_s8","detection":null}"#

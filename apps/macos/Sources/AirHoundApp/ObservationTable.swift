@@ -70,7 +70,7 @@ enum ObservationColumn: String, CaseIterable {
     case .medium: return 85
     case .signal: return 100
     case .signalQuality: return 170
-    case .channel: return 70
+    case .channel: return 130
     case .receiver: return 110
     case .match: return 90
     }

@@ -14,6 +14,10 @@ bench = false
 
 [features]
 default = ["xiao"]
+# Experimental original ESP32 controller settings. Select at most one per boot.
+m5-ble-ch37 = ["m5stickc"]
+m5-ble-ch38 = ["m5stickc"]
+m5-ble-ch39 = ["m5stickc"]
 # Experimental instrumentation only; never enabled by a board default.
 uart-integrity-diagnostic = []
 # Experimental M5 liveness evidence; never enabled by a board default.

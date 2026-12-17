@@ -608,6 +608,44 @@ async fn main(spawner: embassy_executor::Spawner) {
                 let mut scanner = trouble_host::scan::Scanner::new(central);
                 let config = ScanConfig::default();
 
+                #[cfg(any(
+                    feature = "m5-ble-ch37",
+                    feature = "m5-ble-ch38",
+                    feature = "m5-ble-ch39"
+                ))]
+                {
+                    use airhound::ble_scan_control::{configure_channel, CONFIGURED_SCAN_CHANNEL};
+                    use bt_hci::cmd::info::ReadLocalVersionInformation;
+
+                    // The runner initializes concurrently. A read-only stack command
+                    // waits for its HCI Reset to finish before touching the selector.
+                    let ready = stack.command(ReadLocalVersionInformation::new()).await;
+                    if ready.is_err()
+                        || !configure_channel(CONFIGURED_SCAN_CHANNEL, |mode| {
+                            // SAFETY: ESP32 libbtdm_app (esp-wifi-sys-esp32 0.1.0),
+                            // C scan_mode_config_t in/out. Only 1..=3, once after
+                            // controller init, before the first legacy scan.
+                            // https://github.com/espressif/esp-idf/issues/4705#issuecomment-705937243
+                            unsafe extern "C" {
+                                fn scan_channel_setting(mode: u32) -> u32;
+                            }
+                            unsafe { scan_channel_setting(mode) }
+                        })
+                    {
+                        report_ble_failure(
+                            ingress_failure()
+                                .unwrap_or(airhound::ble_health::Failure::ScanStartFailed),
+                        );
+                        log::error!("BLE fixed channel setup failed; scan disabled");
+                        ble_terminal.signal(());
+                        return;
+                    }
+                    log::info!(
+                        "BLE configured scan channel: {}",
+                        CONFIGURED_SCAN_CHANNEL.unwrap()
+                    );
+                }
+
                 // The library's legacy scan enables controller duplicate filtering.
                 // Keep reporting repeated advertisements for fresh RSSI/time evidence
                 // across recordings without restarting the autonomous radio session.
@@ -1096,6 +1134,7 @@ fn handle_ble_event(ble: &BleEvent, config: &FilterConfig, output_tx: &OutputSen
         mac: &mac_str,
         name: &ble.name,
         rssi: ble.rssi,
+        configured_scan_channel: airhound::ble_scan_control::CONFIGURED_SCAN_CHANNEL,
         uuid: None, // TODO: format primary UUID if present
         mfr: ble.manufacturer_id,
         matches: &result.matches,
