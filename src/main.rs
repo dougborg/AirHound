@@ -154,7 +154,16 @@ type OutputSender<'a> =
     embassy_sync::channel::Sender<'a, CriticalSectionRawMutex, MsgBuffer, OUTPUT_CAPACITY>;
 #[cfg(feature = "m5stickc")]
 struct OutputSender<'a>(core::marker::PhantomData<&'a ()>);
-type BleOutputChannel = Channel<CriticalSectionRawMutex, MsgBuffer, 4>;
+// The fixed-channel startup path hit the ESP32 stack guard at 7,236
+// reserved bytes. Reclaim two optional GATT notification buffers on these
+// images only. The UART pool and both radio ingress queues stay unchanged.
+const GATT_OUTPUT_CAPACITY: usize = if airhound::ble_scan_control::CONFIGURED_SCAN_CHANNEL.is_some()
+{
+    2
+} else {
+    4
+};
+type BleOutputChannel = Channel<CriticalSectionRawMutex, MsgBuffer, GATT_OUTPUT_CAPACITY>;
 type CommandChannel = Channel<CriticalSectionRawMutex, Option<HostCommand>, 4>;
 
 // ── Static channels and shared state ─────────────────────────────────

@@ -38,6 +38,10 @@ once before scanning. A failed command or unexpected selector response
 prevents BLE scanning. Check the selector ABI again when changing the pinned
 `esp-wifi-sys-esp32` 0.1.0 library. Wi-Fi hopping is independent.
 
+Fixed builds reserve more stack space by staging two outgoing BLE GATT
+notifications instead of four. Slow GATT subscribers may see more drops.
+The UART observation pool and incoming scan queues retain their normal sizes.
+
 Fixed builds include `configured_scan_channel` on serial BLE observations.
 The value describes the boot configuration. HCI still supplies no per-packet
 receive channel. AirHound keeps the measured channel and frequency unset.
