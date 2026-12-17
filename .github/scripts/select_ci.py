@@ -21,7 +21,7 @@ def select(paths):
         return ALL
     selected = set()
     for path in paths:
-        if path in (b"README.md", b"CONTRIBUTING.md", b"CHANGELOG.md"):
+        if path in (b"README.md", b"CONTRIBUTING.md", b"AGENTS.md", b"CHANGELOG.md"):
             continue
         if path.startswith(b"website/") or (
             path.startswith(b"docs/") and path.endswith(b".md")

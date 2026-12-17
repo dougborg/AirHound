@@ -8,7 +8,7 @@ Ubuntu, and unaffected firmware entries use a small Ubuntu container.
 
 | Changed paths | Expensive checks selected |
 | --- | --- |
-| Root README.md, CONTRIBUTING.md, CHANGELOG.md, Markdown under docs/, or website/ | None |
+| Root README.md, CONTRIBUTING.md, AGENTS.md, CHANGELOG.md, Markdown under docs/, or website/ | None |
 | Rust sources under hostd/src/ or hostd/tests/ | hostd tests, lint and coverage |
 | Rust sources under drivers/mt7610u/src/ or drivers/mt7610u/tests/ | Driver coverage |
 | Rust sources under firmware-std/src/ | Both firmware build matrices and their usual downstream checks |

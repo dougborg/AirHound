@@ -15,7 +15,7 @@ spec.loader.exec_module(ci)
 class SelectionTests(unittest.TestCase):
     def test_prose_and_site_only(self):
         self.assertEqual(ci.select([
-            b"README.md", b"CONTRIBUTING.md", b"CHANGELOG.md",
+            b"README.md", b"CONTRIBUTING.md", b"AGENTS.md", b"CHANGELOG.md",
             b"docs/experimental/new.md", b"website/src/index.astro",
         ]), set())
 
