@@ -140,7 +140,7 @@ public struct Recording: Sendable {
       let signal =
         isExternal
         ? (reportedBoolean(object["rssi_validated"]) == true
-          ? signalInteger(object["rssi_dbm"]) : nil)
+          ? boundedInteger(object["rssi_dbm"]) : nil)
         : (advertisement["rssi_available"] as? Bool == false ? nil : object["rssi"] as? Int)
       let externalName = (object["ssid_bytes"] as? [UInt8]).flatMap {
         String(bytes: $0, encoding: .utf8)
@@ -160,6 +160,16 @@ public struct Recording: Sendable {
       } else {
         channelNumber = object["receive_channel"] as? Int ?? object["channel"] as? Int
       }
+      let channel: String
+      if let channelNumber {
+        channel = String(channelNumber)
+      } else if type == "ble_observation",
+        let configured = boundedInteger(object["configured_scan_channel"], in: 37...39)
+      {
+        channel = "\(configured) (configured)"
+      } else {
+        channel = "Not reported"
+      }
       rows.append(
         Observation(
           id: lineNumber,
@@ -167,7 +177,7 @@ public struct Recording: Sendable {
           receiver: source["receiver_id"] as? String ?? object["source_id"] as? String
             ?? "Not reported",
           address: address ?? "Not reported", rssi: signal,
-          channel: channelNumber.map(String.init) ?? "Not reported",
+          channel: channel,
           frequency: (object["frequency_mhz"] as? Int ?? projected["frequency_mhz"] as? Int).map {
             "\($0) MHz"
               + ((projected["frequency_basis"] as? String)?.hasPrefix("derived_") == true
@@ -195,12 +205,14 @@ public struct Recording: Sendable {
     return Recording(observations: rows, ignoredRecords: ignored)
   }
 
-  private static func signalInteger(_ value: Any?) -> Int? {
+  private static func boundedInteger(_ value: Any?, in range: ClosedRange<Int> = -128...127)
+    -> Int?
+  {
     guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
       ["c", "s", "i", "l", "q", "C", "S", "I", "L", "Q"].contains(String(cString: n.objCType)),
       let value = Int(n.stringValue)
     else { return nil }
-    return (-128...127).contains(value) ? value : nil
+    return range.contains(value) ? value : nil
   }
 
   private static func reportedBoolean(_ value: Any?) -> Bool? {
@@ -217,18 +229,18 @@ public struct Recording: Sendable {
     }
     guard object["type"] as? String == "external_wifi_observation",
       object["source"] as? String == "mt7610u-lab",
-      signalInteger(object["schema_version"]) == 1,
+      boundedInteger(object["schema_version"]) == 1,
       object["rssi_estimate_basis"] as? String == "mt76_eeprom_formula",
       object["rssi_dbm"] is NSNull,
       isFalse(object["rssi_validated"]), isFalse(object["full_calibration"]),
-      let value = signalInteger(object["estimated_rssi_dbm"]), (-128...127).contains(value)
+      let value = boundedInteger(object["estimated_rssi_dbm"]), (-128...127).contains(value)
     else { return nil }
     let normalized = [
       "signal_strength_dbm", "signal_strength_validation", "signal_strength_calibration",
       "signal_strength_basis",
     ]
     if normalized.contains(where: { object[$0] != nil }) {
-      guard signalInteger(object["signal_strength_dbm"]) == value,
+      guard boundedInteger(object["signal_strength_dbm"]) == value,
         object["signal_strength_validation"] as? String == "unvalidated",
         object["signal_strength_calibration"] as? String == "not_fully_calibrated",
         object["signal_strength_basis"] as? String == "mt76_eeprom_formula"

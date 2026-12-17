@@ -635,6 +635,7 @@ fn handle_ble_event(
         mac: &mac_str,
         name: &ble.name,
         rssi: ble.rssi,
+        configured_scan_channel: None,
         uuid: None,
         mfr: ble.manufacturer_id,
         matches: &result.matches,

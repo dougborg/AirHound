@@ -215,6 +215,12 @@
           "maximum": 0,
           "description": "Received signal strength in dBm (i8)."
         },
+        "configured_scan_channel": {
+          "type": "integer",
+          "minimum": 37,
+          "maximum": 39,
+          "description": "Configured BLE primary advertising scan channel for a fixed-channel receiver. Omitted when unknown or scanning multiple channels. This is not a measured receive channel."
+        },
         "uuid": {
           "$ref": "#/$defs/ble_uuid_string",
           "description": "Primary service UUID if detected. Omitted (not present in JSON) when no service UUID was found in the advertisement. See v2 evaluation: this is inconsistent with 'mfr' which uses 0 as sentinel instead of omission."

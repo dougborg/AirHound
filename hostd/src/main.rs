@@ -1525,6 +1525,7 @@ fn emit_ble_match(
         mac: &mac_str,
         name: &event.name,
         rssi: event.rssi,
+        configured_scan_channel: None,
         uuid: first_uuid.as_ref(),
         mfr: event.manufacturer_id,
         matches: &result.matches,

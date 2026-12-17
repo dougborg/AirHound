@@ -394,6 +394,7 @@ mod tests {
             mac: &mac,
             name: &name,
             rssi: -99,
+            configured_scan_channel: None,
             uuid: None,
             mfr: 0,
             matches: &matches,

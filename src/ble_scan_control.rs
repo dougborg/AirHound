@@ -3,6 +3,33 @@
 use bt_hci::cmd::le::LeSetScanEnable;
 use core::future::Future;
 
+/// One immutable request per firmware image. No selector call on normal builds.
+/// This is configuration, never a measurement of an individual packet.
+pub const CONFIGURED_SCAN_CHANNEL: Option<u8> = match (
+    cfg!(feature = "m5-ble-ch37"),
+    cfg!(feature = "m5-ble-ch38"),
+    cfg!(feature = "m5-ble-ch39"),
+) {
+    (false, false, false) => None,
+    (true, false, false) => Some(37),
+    (false, true, false) => Some(38),
+    (false, false, true) => Some(39),
+    _ => panic!("select only one fixed M5 BLE channel"),
+};
+
+/// The ESP32 controller expects a C enum (1..=3), not a channel number.
+/// Check its echoed selector before starting a scan. Never silently fall back.
+pub fn configure_channel(channel: Option<u8>, select: impl FnOnce(u32) -> u32) -> bool {
+    match channel {
+        None => true,
+        Some(ch @ 37..=39) => {
+            let mode = u32::from(ch - 36);
+            select(mode) == mode
+        }
+        Some(_) => false,
+    }
+}
+
 /// Which awaited operation prevented capture readiness.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartError<E> {
@@ -55,6 +82,25 @@ mod tests {
         task::{Context, Poll, Waker},
     };
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn fixed_channel_requires_exact_controller_acknowledgement() {
+        assert!(configure_channel(None, |_| panic!(
+            "automatic must not call the vendor API"
+        )));
+        for (channel, mode) in [(37, 1), (38, 2), (39, 3)] {
+            assert!(configure_channel(Some(channel), |selector| {
+                assert_eq!(selector, mode);
+                mode
+            }));
+            for reply in [0, 1, 2, 3, 4, u32::MAX] {
+                assert_eq!(configure_channel(Some(channel), |_| reply), reply == mode);
+            }
+        }
+        for ch in [0, 1, 36, 40, 255] {
+            assert!(!configure_channel(Some(ch), |_| panic!("invalid channel")));
+        }
+    }
 
     #[derive(Debug)]
     struct Session(Rc<Cell<usize>>);

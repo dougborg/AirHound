@@ -81,6 +81,9 @@ pub enum DeviceMessage<'a> {
         mac: &'a MacString,
         name: &'a NameString,
         rssi: i8,
+        /// Fixed BLE primary advertising scan configuration (37–39), not a measured receive channel.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        configured_scan_channel: Option<u8>,
         /// Primary service UUID if detected
         #[serde(skip_serializing_if = "Option::is_none")]
         uuid: Option<&'a UuidString>,
@@ -390,6 +393,7 @@ mod tests {
             mac: &mac,
             name: &name,
             rssi: -60,
+            configured_scan_channel: None,
             uuid: None,
             mfr: 0x09C8,
             matches: &matches,
@@ -405,6 +409,7 @@ mod tests {
         assert!(json.contains(r#""mfr":2504"#)); // 0x09C8 = 2504
                                                  // uuid should be omitted when None
         assert!(!json.contains("uuid"));
+        assert!(!json.contains("configured_scan_channel"));
     }
 
     #[test]
@@ -418,6 +423,7 @@ mod tests {
             mac: &mac,
             name: &name,
             rssi: -70,
+            configured_scan_channel: Some(38),
             uuid: Some(&uuid),
             mfr: 0,
             matches: &matches,
@@ -428,6 +434,7 @@ mod tests {
         let mut buf = [0u8; 512];
         let len = serde_json_core::to_slice(&msg, &mut buf).unwrap();
         let json = core::str::from_utf8(&buf[..len]).unwrap();
+        assert!(json.contains(r#""configured_scan_channel":38"#));
         assert!(json.contains(r#""uuid":"00003100-0000-1000-8000-00805f9b34fb""#));
     }
 
@@ -489,6 +496,7 @@ mod tests {
             mac: &mac,
             name: &name,
             rssi: -50,
+            configured_scan_channel: None,
             uuid: None,
             mfr: 0,
             matches: &matches,

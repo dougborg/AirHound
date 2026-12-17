@@ -179,7 +179,20 @@ fn production_serializer_maximum_field_records_fit_receiver() {
         mac: &mac,
         name: &name,
         rssi: -128,
+        configured_scan_channel: None,
         uuid: Some(&uuid),
+        mfr: u16::MAX,
+        matches: &reasons,
+        rule: Some(&rule_name),
+        ts: u32::MAX,
+    };
+    // The fixed-channel M5 producer omits the UUID from its BLE summaries.
+    let configured_ble = DeviceMessage::BleScan {
+        mac: &mac,
+        name: &name,
+        rssi: -128,
+        configured_scan_channel: Some(39),
+        uuid: None,
         mfr: u16::MAX,
         matches: &reasons,
         rule: Some(&rule_name),
@@ -211,7 +224,7 @@ fn production_serializer_maximum_field_records_fit_receiver() {
     };
     let mut receiver = Receiver::new();
     receiver.begin_session();
-    for message in [observation, ble, evidence] {
+    for message in [observation, ble, configured_ble, evidence] {
         let mut buffer = [0u8; 512];
         let n = serde_json_core::to_slice(&message, &mut buffer).expect("production buffer bound");
         assert!(n < 512, "newline must also fit");
@@ -220,7 +233,7 @@ fn production_serializer_maximum_field_records_fit_receiver() {
             [Event::Rejected(_)]
         ));
     }
-    assert_eq!(receiver.counts.signature_observations, 2);
+    assert_eq!(receiver.counts.signature_observations, 3);
     assert_eq!(receiver.counts.evidence_records, 1);
 }
 

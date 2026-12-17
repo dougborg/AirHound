@@ -20,6 +20,38 @@ metadata instead. Strict validators need the updated schema. Desktop hostd can i
 [AirHound serial source](airhound-serial-source.md); BLE GATT subscriber ingestion
 remains separate work. Examples are in `schemas/examples/*-observation.device.json`.
 
+## Experimental M5 fixed BLE scanning
+
+The M5StickC Plus2 no_std build normally lets the controller scan across the
+three primary advertising channels. For a dedicated receiver, choose exactly
+one of `m5-ble-ch37`, `m5-ble-ch38` or `m5-ble-ch39` at build time. Each feature
+selects the M5 board. For example, with the ESP Rust toolchain installed, run
+
+```sh
+cargo +esp build --release --locked --no-default-features --features m5-ble-ch37 \
+  --target xtensa-esp32-none-elf -Z build-std=core,alloc
+```
+
+The firmware waits for HCI initialization and calls the original ESP32
+[internal scan selector](https://github.com/espressif/esp-idf/issues/4705#issuecomment-705937243)
+once before scanning. A failed command or unexpected selector response
+prevents BLE scanning. Check the selector ABI again when changing the pinned
+`esp-wifi-sys-esp32` 0.1.0 library. Wi-Fi hopping is independent.
+
+Fixed builds include `configured_scan_channel` on serial BLE observations.
+The value describes the boot configuration. HCI still supplies no per-packet
+receive channel. AirHound keeps the measured channel and frequency unset.
+Update strict device-message validators before consuming this extension.
+Older hostd builds may retain the field only in `producer_record`.
+
+A fixed scanner can miss advertisers on other channels. Use the regular
+`m5stickc` build to restore controller-managed scanning. For RF acceptance,
+use a controlled advertiser with distinct payloads on 37, 38 and 39 and an
+independent receiver to verify transmissions. Compare the automatic baseline
+with each fixed build. Require the expected payload, check for other-channel
+leakage and repeat after reset. An echoed selector alone cannot verify RF
+isolation.
+
 ## Delivery and loss
 
 Radio callbacks and event processing never wait for a slow consumer. Bounded queues are retained (M5: 20 compact scan-event slots, four serialized

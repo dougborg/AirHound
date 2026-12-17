@@ -107,7 +107,15 @@ impl Record {
         // arbitrary producer extensions exclusively inside producer_record.
         let keys: &[&str] = match self.kind {
             Kind::Wifi { .. } => &["mac", "ssid", "rssi", "ch", "frame", "ts"],
-            Kind::Ble { .. } => &["mac", "name", "rssi", "mfr", "uuid", "ts"],
+            Kind::Ble { .. } => &[
+                "mac",
+                "name",
+                "rssi",
+                "mfr",
+                "uuid",
+                "ts",
+                "configured_scan_channel",
+            ],
             Kind::Status { .. } => &["board", "version", "uptime", "scanning", "heap_free"],
             Kind::Stats => &[
                 "scan_drops",
@@ -283,6 +291,11 @@ pub fn parse(line: &[u8]) -> io::Result<Option<Record>> {
                     rssi,
                 }
             } else {
+                if let Some(channel) = value.get("configured_scan_channel") {
+                    if !matches!(channel.as_u64(), Some(37..=39)) {
+                        return Err(invalid());
+                    }
+                }
                 let uuid = value
                     .get("uuid")
                     .filter(|v| !v.is_null())
@@ -509,6 +522,52 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn configured_scan_channel_is_ble_configuration_only() {
+        let mut wire = json!({"type":"ble","mac":"02:00:00:00:00:01","name":"","rssi":-61,
+            "mfr":0,"ts":1,"channel":38,"receive_channel":38,"rf_channel":12,"frequency_mhz":2426});
+        let output = |wire: &Value| {
+            parse(wire.to_string().as_bytes())
+                .unwrap()
+                .unwrap()
+                .output(&FilterConfig::default(), &MacIndex::from_defaults())
+        };
+        assert!(output(&wire).get("configured_scan_channel").is_none());
+        for channel in 37..=39 {
+            wire["configured_scan_channel"] = json!(channel);
+            let normalized = output(&wire);
+            assert_eq!(normalized["configured_scan_channel"], channel);
+            assert_eq!(normalized["producer_record"], wire);
+            for key in [
+                "ch",
+                "channel",
+                "receive_channel",
+                "rf_channel",
+                "frequency_mhz",
+            ] {
+                assert!(normalized.get(key).is_none());
+            }
+        }
+        for invalid in [
+            json!(null),
+            json!(true),
+            json!("37"),
+            json!(37.5),
+            json!(-1),
+            json!(36),
+            json!(40),
+        ] {
+            wire["configured_scan_channel"] = invalid;
+            assert!(parse(wire.to_string().as_bytes()).is_err());
+        }
+        let wifi = json!({"type":"wifi","mac":"02:00:00:00:00:01","ssid":"test","rssi":-48,
+            "ch":6,"frame":"beacon","ts":42,"configured_scan_channel":37});
+        let normalized = output(&wifi);
+        assert_eq!(normalized["ch"], 6);
+        assert!(normalized.get("configured_scan_channel").is_none());
+        assert_eq!(normalized["producer_record"], wifi);
+    }
+
     #[test]
     fn summaries_do_not_invent_raw_advertisements_or_address_types() {
         let r=parse(br#"{"type":"ble","mac":"02:00:00:00:00:01","name":"sensor","rssi":-60,"mfr":0,"uuid":"0xFEAA","ts":55,"match":[]}"#).unwrap().unwrap();
