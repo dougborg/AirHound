@@ -375,7 +375,7 @@ final class SessionModel: ObservableObject {
       ]))
   }
   func removeReceiver(id: String) { editPlan { try PlanEditing.remove($0, id: id) } }
-  func planSourceField(id: String, field: String, value: JSONValue) {
+  func planSourceField(id: String, field: String, value: JSONValue?) {
     editPlan { try PlanEditing.change($0, receiverID: id, field: field, value: value) }
   }
   var canManageRayhunterUSB: Bool {

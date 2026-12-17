@@ -64,6 +64,7 @@ struct ReceiverSettings: View {
         Text("460800 · M5 no_std firmware").tag(Int64(460800))
         Text("921600").tag(Int64(921600))
       }
+      M5ScanSettings(session: session, receiver: receiver)
       Text(
         "Opening the port may reset the board. Pause affects host ingestion; the device keeps scanning."
       )

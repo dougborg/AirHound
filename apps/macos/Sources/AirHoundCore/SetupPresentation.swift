@@ -51,7 +51,7 @@ public enum PlanEditing {
   }
 
   public static func change(
-    _ config: JSONValue, receiverID: String, field: String, value: JSONValue
+    _ config: JSONValue, receiverID: String, field: String, value: JSONValue?
   ) throws -> JSONValue {
     try update(config) { receivers in
       guard let index = receivers.firstIndex(where: { $0["id"]?.string == receiverID }),
