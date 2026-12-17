@@ -45,9 +45,12 @@ async fn sdk_forwarding_and_backend_errors_use_controlled_time() {
     let socket = temp.path().join("backend.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     let expected_config = json!({"version":1,"receivers":[{"id":"saved","source":{"kind":"wifi_pcap","path":"relative.pcap"}}]});
+    let coordinated: Value =
+        serde_json::from_str(include_str!("../../examples/m5-coordinated.json")).unwrap();
+    let forwarded_m5 = coordinated.clone();
     let forwarded_config = expected_config.clone();
     let backend = tokio::spawn(async move {
-        for expected in ["status", "devices", "validate", "invalid"] {
+        for expected in ["status", "devices", "validate", "m5", "invalid"] {
             let (mut stream, _) = listener.accept().await.unwrap();
             let request: Request =
                 serde_json::from_slice(&read_frame(&mut stream).await.unwrap()).unwrap();
@@ -71,6 +74,19 @@ async fn sdk_forwarding_and_backend_errors_use_controlled_time() {
                     Response::success(
                         request.request_id,
                         json!({"valid":true,"readiness":"unverified","requested_assignment":{"mode":"replay"}}),
+                    )
+                }
+                ("m5", BackendCommand::SessionValidate { config }) => {
+                    assert_eq!(config, forwarded_m5);
+                    Response::success(
+                        request.request_id,
+                        json!({
+                            "valid":true, "readiness":"unverified",
+                            "receivers":[
+                                {"receiver_id":"first","requested_assignment":{"ble_scan":{"mode":"rotating","channels":[37,39],"dwell_ms":1000}}},
+                                {"receiver_id":"second","requested_assignment":{"ble_scan":{"mode":"fixed","channel":38}}}
+                            ]
+                        }),
                     )
                 }
                 ("invalid", BackendCommand::SessionValidate { .. }) => Response::failure(
@@ -109,6 +125,14 @@ async fn sdk_forwarding_and_backend_errors_use_controlled_time() {
             Some(false)
         );
     }
+    assert!(tools
+        .iter()
+        .find(|tool| tool.name == "validate_session")
+        .unwrap()
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("source.ble_scan"));
     let status = client
         .call_tool(call("backend_status", json!({})))
         .await
@@ -127,6 +151,21 @@ async fn sdk_forwarding_and_backend_errors_use_controlled_time() {
         .await
         .unwrap();
     assert_eq!(valid.structured_content.unwrap()["readiness"], "unverified");
+    let preview = client
+        .call_tool(call("validate_session", json!({"config":coordinated})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(preview["readiness"], "unverified");
+    assert_eq!(
+        preview["receivers"][0]["requested_assignment"]["ble_scan"],
+        json!({"mode":"rotating","channels":[37,39],"dwell_ms":1000})
+    );
+    assert_eq!(
+        preview["receivers"][1]["requested_assignment"]["ble_scan"],
+        json!({"mode":"fixed","channel":38})
+    );
     let invalid = client
         .call_tool(call("validate_session", json!({"config":{}})))
         .await

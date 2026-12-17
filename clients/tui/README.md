@@ -20,6 +20,9 @@ Relative paths inside that JSON resolve against the **backend's working director
 not the session file or terminal client's directory. Successful validation does
 not reserve devices or prove firmware, permissions or RF readiness.
 
+See the [M5 BLE scan example](../../docs/airhound-serial-source.md#preview-the-same-plan-in-three-clients)
+for a coordinated two-receiver plan and its expected assignments.
+
 ## Controls
 
 | Key | Action |

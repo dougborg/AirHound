@@ -70,6 +70,9 @@ Example `validate_session` arguments:
 The accepted source kinds depend on the connected backend version. Validation
 does not replay the capture or prove that a receiver works.
 
+See the [M5 BLE scan example](../../docs/airhound-serial-source.md#preview-the-same-plan-in-three-clients)
+for a coordinated two-receiver plan and its expected assignments.
+
 ## Bounds and failures
 
 The official [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
