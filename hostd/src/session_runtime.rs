@@ -88,6 +88,64 @@ pub(crate) fn load(path: &std::path::Path) -> io::Result<SessionConfig> {
     SessionConfig::from_json(serde_json::from_slice(&bytes).map_err(io::Error::other)?)?.resolve()
 }
 
+/// Summarize resolved live assignments only. A rotation can visit a channel
+/// without listening continuously or coinciding with another receiver.
+fn planned_ble_coverage(plan: &SessionConfig) -> Option<serde_json::Value> {
+    use airhound_hostd::session::BleScan;
+    use serde_json::json;
+
+    let mut fixed = [vec![], vec![], vec![]];
+    let mut rotating = [vec![], vec![], vec![]];
+    let mut automatic = Vec::new();
+    let mut unknown = Vec::new();
+    for receiver in &plan.receivers {
+        let id = receiver.id.as_str();
+        match &receiver.source {
+            Source::Sniffle {
+                channel: Some(channel),
+                ..
+            }
+            | Source::AirhoundSerial {
+                ble_scan: Some(BleScan::Fixed { channel }),
+                ..
+            } => fixed[usize::from(*channel - 37)].push(id),
+            Source::AirhoundSerial {
+                ble_scan: Some(BleScan::Rotating { channels, .. }),
+                ..
+            } => {
+                for &channel in channels {
+                    rotating[usize::from(channel - 37)].push(id);
+                }
+            }
+            Source::AirhoundSerial {
+                ble_scan: Some(BleScan::Automatic {}),
+                ..
+            } => automatic.push(id),
+            Source::NativeBle { .. } | Source::AirhoundSerial { .. } => unknown.push(id),
+            _ => continue,
+        }
+    }
+    if automatic.is_empty()
+        && unknown.is_empty()
+        && fixed.iter().chain(&rotating).all(Vec::is_empty)
+    {
+        return None;
+    }
+    let channels: Vec<_> = (0..3)
+        .map(|i| {
+            let count = fixed[i].len() + rotating[i].len();
+            json!({
+                "channel": 37 + i,
+                "fixed": fixed[i],
+                "rotating": rotating[i],
+                "gap": count == 0,
+                "overlap": count > 1,
+            })
+        })
+        .collect();
+    Some(json!({"channels": channels, "automatic": automatic, "unknown": unknown}))
+}
+
 /// The same load/prepare preflight used by a real session, without invoking any
 /// source future. File/USB permissions, firmware and RF capabilities are unverified.
 pub(crate) async fn preview(plan: SessionConfig) -> io::Result<serde_json::Value> {
@@ -108,6 +166,7 @@ pub(crate) async fn preview(plan: SessionConfig) -> io::Result<serde_json::Value
         "validation_scope": "configuration_and_local_resource_metadata",
         "readiness": "unverified", "resolved_config": plan,
         "receivers": assignments,
+        "planned_ble_coverage": planned_ble_coverage(&plan),
         "location": plan.location,
         "location_readiness": "not_connected",
     }))

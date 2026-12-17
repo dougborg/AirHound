@@ -276,6 +276,15 @@ platform checks and local resource metadata checks as session startup, including
 Sniffle and coordinated M5 primary-channel allocation. It does not initialize radios,
 execute helpers, request scanner permissions or create capture files.
 
+For live BLE plans, `planned_ble_coverage.channels` lists fixed and rotating
+receiver IDs for each primary channel (37–39). A gap means no assignment and
+an overlap means multiple assignments, which may occur at different times.
+Explicit device-managed scans appear under `automatic`. Native BLE and
+listen-only serial attachments appear under `unknown`. Neither group counts
+toward channel assignments. Replay files contribute no live coverage. The
+summary is null without live BLE sources and may be absent on older backends.
+These assignments cannot establish actual reception or continuous listening.
+
 `valid: true` means the configuration passed these checks; `readiness` remains
 `unverified`. Hardware, firmware, helper executability and permissions can still
 fail at startup. The preview is not a reservation: validate again when starting.

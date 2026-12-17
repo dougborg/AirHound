@@ -773,3 +773,44 @@ async fn external_failure_diagnostics_reach_source_attributed_saved_records() {
     })
     .await;
 }
+
+#[test]
+fn planned_ble_coverage_uses_resolved_channels_only() {
+    use serde_json::json;
+    let mut plan = SessionConfig::from_json(json!({"version":1,"receivers":[
+        {"id":"auto","source":{"kind":"airhound_serial","port":"a","baud":115200,"ble_scan":{"mode":"automatic"}}},
+        {"id":"legacy","source":{"kind":"airhound_serial","port":"b","baud":115200}},
+        {"id":"native","source":{"kind":"native_ble"}},
+        {"id":"pin","source":{"kind":"sniffle","port":"c","python":"python3","helper":"helper.py","channel":38}},
+        {"id":"rotate","source":{"kind":"airhound_serial","port":"d","baud":115200,"ble_scan":{"mode":"rotating","channels":[38,37],"dwell_ms":500}}},
+        {"id":"saved","source":{"kind":"ble_pcap","path":"saved.pcap"}}
+    ]})).unwrap().resolve().unwrap();
+    assert_eq!(
+        planned_ble_coverage(&plan).unwrap(),
+        json!({
+            "channels":[
+                {"channel":37,"fixed":[],"rotating":["rotate"],"gap":false,"overlap":false},
+                {"channel":38,"fixed":["pin"],"rotating":["rotate"],"gap":false,"overlap":true},
+                {"channel":39,"fixed":[],"rotating":[],"gap":true,"overlap":false}
+            ],
+            "automatic":["auto"],"unknown":["legacy","native"]
+        })
+    );
+    plan.receivers.retain(|receiver| receiver.id == "saved");
+    assert!(planned_ble_coverage(&plan).is_none());
+}
+
+#[tokio::test]
+async fn planned_ble_coverage_includes_coordinated_rotation_and_unpinned_sniffle() {
+    let plan = SessionConfig::from_json(serde_json::json!({"version":1,"receivers":[
+        {"id":"m5","source":{"kind":"airhound_serial","port":"a","baud":115200,"ble_scan":{"mode":"coordinated"}}},
+        {"id":"sniff","source":{"kind":"sniffle","port":"b","python":"python3","helper":"helper.py"}}
+    ]})).unwrap();
+    let result = preview(plan).await.unwrap();
+    assert_eq!(result["readiness"], "unverified");
+    let coverage = &result["planned_ble_coverage"];
+    let channels = &coverage["channels"];
+    assert_eq!(channels[0]["fixed"][0], "sniff");
+    assert_eq!(channels[1]["rotating"][0], "m5");
+    assert_eq!(channels[2]["rotating"][0], "m5");
+}
