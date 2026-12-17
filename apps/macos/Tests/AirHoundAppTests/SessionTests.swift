@@ -6,6 +6,37 @@ import XCTest
 
 @MainActor
 final class SessionTests: XCTestCase {
+  func testPlannedBLECoverage() throws {
+    let legacy = try PlanValidation(.object(["valid": .bool(true)]))
+    XCTAssertNil(legacy.coverage)
+    XCTAssertTrue(legacy.details.contains("valid"))
+    let value = try JSONDecoder().decode(
+      JSONValue.self,
+      from: Data(
+        """
+        {"planned_ble_coverage":{"channels":[
+          {"channel":37,"fixed":["a"],"rotating":["b"],"overlap":true,"gap":false},
+          {"channel":38,"fixed":[],"rotating":["b"],"overlap":false,"gap":false},
+          {"channel":39,"fixed":[],"rotating":[],"overlap":false,"gap":true}
+        ],"automatic":["c"],"unknown":["d"]}}
+        """.utf8))
+    let validation = try PlanValidation(value)
+    let coverage = try XCTUnwrap(validation.coverage)
+    XCTAssertEqual(
+      coverage.channels.map(\.summary),
+      ["Overlap · Fixed a · Rotating b", "Rotating b", "Gap · No assignment"])
+    XCTAssertEqual(coverage.automatic, ["c"])
+    XCTAssertEqual(coverage.unknown, ["d"])
+    let model = SessionModel()
+    model.validation = validation
+    model.configText = "changed"
+    XCTAssertNil(model.validation)
+    model.connected = true
+    model.validation = validation
+    model.disconnect()
+    XCTAssertNil(model.validation)
+  }
+
   func testServiceOwnedLifetimeAcrossPresentationDisconnect() async throws {
     guard let path = ProcessInfo.processInfo.environment["AIRHOUND_TEST_BACKEND"] else {
       throw XCTSkip("Set AIRHOUND_TEST_BACKEND for app/service lifecycle tests.")

@@ -8,7 +8,12 @@ final class SessionModel: ObservableObject {
   @Published var socketPath = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/AirHound/control.sock").path
   @Published var connected = false {
-    didSet { if !connected { gpsIdentifications = [:] } }
+    didSet {
+      if !connected {
+        gpsIdentifications = [:]
+        validation = nil
+      }
+    }
   }
   @Published var captureEnabled = false
   @Published var busy = false
@@ -19,7 +24,9 @@ final class SessionModel: ObservableObject {
   @Published var gpsIdentifications: [GPSVersionTarget: JSONValue] = [:]
   @Published var selected = Set<String>()
   @Published var sourceOverrides: [String: JSONValue] = [:]
-  @Published var configText = ""
+  @Published var configText = "" {
+    didSet { if configText != oldValue { validation = nil } }
+  }
   @Published var setups: [SavedSetup] = []
   @Published var selectedSetupID = ""
   @Published var setupReview: SetupReview?
@@ -30,7 +37,7 @@ final class SessionModel: ObservableObject {
   @Published var rayhunterTransports: [String] = []
   @Published var backendBuild: String?
   @Published var appliedSetupName: String?
-  @Published var validation: String?
+  @Published var validation: PlanValidation?
   @Published var capture: JSONValue?
   @Published var runs: [StoredRun] = []
   @Published var nextRun: String?
@@ -601,8 +608,11 @@ final class SessionModel: ObservableObject {
     let connection = connectionEpoch
     submitUserAction {
       try self.requireCurrent(client, epoch: connection)
+      self.validation = nil
       let value = try await client.validate(config: config)
-      self.validation = String(decoding: try value.data(pretty: true), as: UTF8.self)
+      try self.requireCurrent(client, epoch: connection)
+      guard Data(self.configText.utf8) == config else { return }
+      self.validation = try PlanValidation(value)
       self.message = "Plan validated. Receiver readiness is checked when capture starts."
     }
   }

@@ -81,8 +81,23 @@ struct SessionView: View {
               Button("Import Plan…") { importPlan() }.disabled(!session.canEditPlan)
             }
             if let validation = session.validation {
+              if let coverage = validation.coverage {
+                Text("Planned BLE coverage").font(.headline)
+                ForEach(coverage.channels, id: \.channel) { row in
+                  LabeledContent("Channel \(row.channel)", value: row.summary)
+                }
+                if !coverage.automatic.isEmpty {
+                  LabeledContent("Automatic", value: coverage.automatic.joined(separator: ", "))
+                }
+                if !coverage.unknown.isEmpty {
+                  LabeledContent("Unknown channel", value: coverage.unknown.joined(separator: ", "))
+                }
+                Text(
+                  "Gaps and overlaps count explicit assignments. Rotating receivers visit one channel at a time. Reception is unverified."
+                ).font(.caption).foregroundStyle(.secondary)
+              }
               DisclosureGroup("Validation details") {
-                Text(validation).font(.system(.caption, design: .monospaced)).textSelection(
+                Text(validation.details).font(.system(.caption, design: .monospaced)).textSelection(
                   .enabled)
               }
             }
