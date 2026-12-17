@@ -72,6 +72,40 @@ receiver unavailable. An acknowledgement confirms the request was accepted.
 It cannot establish which channel carried a packet or whether retuning lost
 observations.
 
+### Preview the same plan in three clients
+
+The [two-M5 example](../clients/examples/m5-coordinated.json) uses placeholder
+ports. You can validate it unchanged. Replace both ports with verified endpoints
+before using it for capture.
+
+From the repository root, run the standalone CLI preview with
+
+```sh
+PLAN=clients/examples/m5-coordinated.json
+airhound-hostd session validate --config "$PLAN"
+```
+
+For an existing [local service](shared-backend-api.md), set `SOCKET` to the
+absolute path of its Unix socket. These commands use the same session file.
+
+```sh
+airhound-hostd client --socket "$SOCKET" validate --session-config "$PLAN"
+airhound-tui --socket "$SOCKET" --session "$PLAN"
+```
+
+In the [TUI](../clients/tui/README.md), press **v** to read and validate the
+file, then **Page Down** to inspect assignments. Edit the file and press **v**
+again to check a different selection.
+
+For [MCP](../clients/mcp/README.md), configure `airhound-mcp --socket "$SOCKET"`
+as a stdio server. Call `validate_session` with the session **object** under
+`config`. Generate the arguments from the same file with `jq '{config: .}' "$PLAN"`.
+
+Check `receivers[].requested_assignment.ble_scan` in each result. Expect
+`first` to rotate through 37 and 39 with 1000 ms dwell and `second` to stay
+on 38. Readiness remains `unverified`. MCP and TUI can preview the plan only.
+Applying it requires starting a session with a capture-capable client.
+
 ## What the recording means
 
 - `wifi_observation` and `ble_observation` contain host evaluation using the

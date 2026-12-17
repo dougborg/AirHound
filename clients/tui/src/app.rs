@@ -252,6 +252,35 @@ mod tests {
         app.navigate(true);
     }
     #[test]
+    fn validation_displays_resolved_ble_plan_as_passive_evidence() {
+        let mut app = App::default();
+        app.validated(Ok(serde_json::json!({
+            "readiness":"unverified",
+            "receivers":[{"receiver_id":"second","requested_assignment":{"ble_scan":{"mode":"fixed","channel":38}}}]
+        })));
+        let mut terminal = Terminal::new(TestBackend::new(110, 32)).unwrap();
+        terminal
+            .draw(|frame| app.draw(frame, Some("session.json")))
+            .unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        for expected in [
+            "no devices opened",
+            "unverified",
+            "ble_scan",
+            r#""channel": 38"#,
+            "fixed",
+        ] {
+            assert!(text.contains(expected), "{expected}");
+        }
+    }
+
+    #[test]
     fn terminal_render_keeps_status_uncertainty_and_errors_visible() {
         let mut app = App::default();
         app.refreshed(Ok(snapshot(&["a"])));

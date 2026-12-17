@@ -104,7 +104,7 @@ impl AirHoundMcp {
     }
 
     #[tool(
-        description = "Validate a session JSON object through the backend's shared resolver and local resource metadata checks. Does not start capture. Valid configuration does not establish radio readiness; relative paths use the backend working directory.",
+        description = "Validate a session JSON object through the backend's shared resolver and local resource metadata checks. For airhound_serial, optional source.ble_scan selects automatic, fixed (channel 37–39), rotating (channels and dwell_ms), or coordinated mode. Omit it to leave device policy unchanged. Inspect receivers[].requested_assignment.ble_scan for the resolved plan. Does not start capture. Valid configuration does not establish radio readiness; relative paths use the backend working directory.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

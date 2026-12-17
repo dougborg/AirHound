@@ -158,7 +158,10 @@ mod tests {
         let fixture = Fixture::new();
         let listener = UnixListener::bind(fixture.socket()).unwrap();
         let path = fixture.0.join("session.json");
-        let config = serde_json::json!({"version":1,"receivers":[]});
+        let mut config: Value =
+            serde_json::from_str(include_str!("../../examples/m5-coordinated.json")).unwrap();
+        config["receivers"][1]["source"]["ble_scan"] =
+            serde_json::json!({"mode":"fixed","channel":40});
         std::fs::write(&path, config.to_string()).unwrap();
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
@@ -180,7 +183,7 @@ mod tests {
                     request.request_id,
                     airhound_api::ApiError::new(
                         airhound_api::ErrorCode::InvalidSession,
-                        "receiver list empty",
+                        "invalid primary channel",
                     ),
                 ),
             )
@@ -190,7 +193,7 @@ mod tests {
         assert!(validate(&fixture.socket(), &path)
             .await
             .unwrap_err()
-            .contains("receiver list empty"));
+            .contains("invalid primary channel"));
         server.await.unwrap();
         time.finish().await;
     }
