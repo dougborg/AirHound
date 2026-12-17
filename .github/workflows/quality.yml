@@ -22,9 +22,28 @@ env:
   RUSTUP_TOOLCHAIN: nightly-2026-11-18
 
 jobs:
+  select:
+    name: Select quality checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.diff.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 .github/scripts/select_ci.py
+
   coverage:
+    needs: select
+    if: ${{ !cancelled() }}
     name: coverage (${{ matrix.suite }}, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (needs.select.result != 'success' || !contains(needs.select.outputs.skip, matrix.suite)) && matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -40,24 +59,33 @@ jobs:
             os: ubuntu-latest
           - suite: hostd
             os: macos-latest
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, matrix.suite) }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f
+        if: env.RUN_CHECKS == 'true'
         with:
           toolchain: nightly-2026-11-18
           components: llvm-tools-preview
       - name: Install desktop dependencies
-        if: runner.os == 'Linux' && matrix.suite == 'hostd'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libpcap-dev
+        if: env.RUN_CHECKS == 'true' && runner.os == 'Linux' && matrix.suite == 'hostd'
+        run: bash .github/scripts/install-ubuntu-deps.sh libdbus-1-dev libpcap-dev
       - name: Install coverage tool
+        if: env.RUN_CHECKS == 'true'
         run: cargo install cargo-llvm-cov --version 0.9.1 --locked
       - name: Measure coverage and enforce baseline
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-18
           SUITE: ${{ matrix.suite }}
         run: bash .github/scripts/coverage.sh "$SUITE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: env.RUN_CHECKS == 'true' && always()
         with:
           name: coverage-${{ matrix.suite }}-${{ matrix.os }}
           path: coverage/${{ matrix.suite }}/
@@ -65,6 +93,8 @@ jobs:
           retention-days: 14
 
   fuzz:
+    needs: select
+    if: ${{ !cancelled() }}
     name: fuzz (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -72,14 +102,23 @@ jobs:
       fail-fast: false
       matrix:
         target: [commands, frames]
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'fuzz') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f
+        if: env.RUN_CHECKS == 'true'
         with:
           toolchain: nightly-2026-11-18
       - name: Install fuzzing tool
+        if: env.RUN_CHECKS == 'true'
         run: cargo install cargo-fuzz --version 0.13.2 --locked
       - name: Fuzz parsers with address sanitizer
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-18
           TARGET: ${{ matrix.target }}
@@ -89,7 +128,7 @@ jobs:
           CARGO_NET_OFFLINE=true cargo fuzz run "$TARGET" -- -max_total_time="$SECONDS_LIMIT" -max_len=4096 -rss_limit_mb=2048 -timeout=10
           git diff --exit-code -- fuzz/Cargo.lock
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: failure()
+        if: env.RUN_CHECKS == 'true' && failure()
         with:
           name: fuzz-failures-${{ matrix.target }}
           path: fuzz/artifacts/

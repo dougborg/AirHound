@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - '.github/scripts/install-ubuntu-deps.sh'
       - 'hostd/**'
       - 'src/**'
       - 'Cargo.toml'
@@ -38,7 +39,7 @@ jobs:
           toolchain: stable
       - name: Install Linux scanner dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libpcap-dev
+        run: bash .github/scripts/install-ubuntu-deps.sh libdbus-1-dev libpcap-dev
       - name: Measure production pipeline
         env:
           RUSTUP_TOOLCHAIN: stable
