@@ -343,6 +343,20 @@ impl<M: RawMutex, const N: usize, const R: usize> Pool<M, N, R> {
             task_only: PhantomData,
         })
     }
+    /// Reserve before changing radio state. Never compete with the single
+    /// asynchronous command waiter or apply a plan without space for its ACK.
+    pub fn reserve_ble_ack(&self) -> Result<Reservation<'_, M, N, R>, Unavailable> {
+        self.reserve(Kind::Command).inspect_err(|err| {
+            self.rejected(
+                Kind::Command,
+                match err {
+                    Unavailable::Full => Reason::Admission,
+                    Unavailable::Closed => Reason::Closed,
+                },
+            );
+        })
+    }
+
     /// One command producer may wait for space. Dropping this future holds no
     /// slot. Failure closes admission and wakes the waiter rather than hanging.
     pub async fn reserve_command(&self) -> Result<Reservation<'_, M, N, R>, Unavailable> {
@@ -544,6 +558,18 @@ impl<M: RawMutex, const N: usize, const R: usize> Reservation<'_, M, N, R> {
             Err(Unavailable::Full) => unreachable!(),
         }
     }
+    pub fn commit_ble_ack(
+        mut self,
+        plan: crate::ble_plan::Plan,
+        token: u32,
+        now_us: u64,
+    ) -> Result<(), Unavailable> {
+        let mut line = plan.ack(token);
+        line.push('\n').unwrap();
+        self.buffer()[..line.len()].copy_from_slice(line.as_bytes());
+        self.commit(line.len(), now_us)
+    }
+
     pub fn buffer(&mut self) -> &mut [u8] {
         // Unique reservation owns this slot until consuming commit/drop. No
         // queued or draining reference can coexist with this mutable borrow.
@@ -1214,6 +1240,25 @@ mod tests {
             ),
             (0, 32, 90)
         );
+    }
+    #[test]
+    fn ble_ack_uses_command_reserve_and_exact_uart_framing() {
+        let pool = pool::<4, 1>();
+        for _ in 0..3 {
+            assert!(send(&pool, Kind::Observation, b"scan\n", 0));
+        }
+        assert!(!send(&pool, Kind::Diagnostic, b"log\n", 0));
+        let ack = pool.reserve_ble_ack().unwrap();
+        assert!(matches!(pool.reserve_ble_ack(), Err(Unavailable::Full)));
+        ack.commit_ble_ack(crate::ble_plan::Plan::Fixed(38), 9, 0)
+            .unwrap();
+        for _ in 0..3 {
+            pool.take(1).unwrap().complete();
+        }
+        let line = pool.take(1).unwrap();
+        assert_eq!(line.bytes(), b"INFO - applied !AH1:00000009:38:0\n");
+        line.complete();
+        assert_eq!(pool.stats().occupied, 0);
     }
     #[test]
     fn sustained_overload_is_bounded_and_reserve_protects_structured_health_only() {
