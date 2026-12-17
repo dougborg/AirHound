@@ -78,6 +78,8 @@ impl FrameType {
 /// A parsed BLE advertisement event
 #[derive(Debug, Clone)]
 pub struct BleEvent {
+    /// Controller configuration at ingress, never measured RF metadata.
+    pub configured_scan_channel: Option<u8>,
     pub mac: [u8; 6],
     pub name: heapless::String<33>,
     pub rssi: i8,
@@ -309,6 +311,7 @@ impl BleAdvParser {
         raw_ad.extend(ad_data.iter().copied().take(62));
 
         let mut event = BleEvent {
+            configured_scan_channel: None,
             mac: *addr,
             name: heapless::String::new(),
             rssi,

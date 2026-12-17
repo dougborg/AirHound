@@ -154,15 +154,9 @@ type OutputSender<'a> =
     embassy_sync::channel::Sender<'a, CriticalSectionRawMutex, MsgBuffer, OUTPUT_CAPACITY>;
 #[cfg(feature = "m5stickc")]
 struct OutputSender<'a>(core::marker::PhantomData<&'a ()>);
-// The fixed-channel startup path hit the ESP32 stack guard at 7,236
-// reserved bytes. Reclaim two optional GATT notification buffers on these
-// images only. The UART pool and both radio ingress queues stay unchanged.
-const GATT_OUTPUT_CAPACITY: usize = if airhound::ble_scan_control::CONFIGURED_SCAN_CHANNEL.is_some()
-{
-    2
-} else {
-    4
-};
+// Keep the M5 stack reserve while adding live control. Only optional
+// GATT notifications use this queue. UART and radio ingress are unchanged.
+const GATT_OUTPUT_CAPACITY: usize = if cfg!(feature = "m5stickc") { 2 } else { 4 };
 type BleOutputChannel = Channel<CriticalSectionRawMutex, MsgBuffer, GATT_OUTPUT_CAPACITY>;
 type CommandChannel = Channel<CriticalSectionRawMutex, Option<HostCommand>, 4>;
 
@@ -247,12 +241,7 @@ pub(crate) static BUZZER_SIGNAL: Channel<CriticalSectionRawMutex, (), 1> = Chann
 /// updated by AddWatchlist/RemoveWatchlist host commands.
 static MAC_INDEX: Mutex<RefCell<MacIndex>> = Mutex::new(RefCell::new(MacIndex::new()));
 
-/// Watchlist entries — managed via host commands.
-/// ESP32 (M5StickC): 32 entries to fit within DRAM budget.
-/// ESP32-S3 (XIAO): 128 entries (default capacity).
-#[cfg(feature = "esp32")]
-static WATCHLIST: Mutex<RefCell<Watchlist<32>>> = Mutex::new(RefCell::new(Watchlist::new()));
-#[cfg(not(feature = "esp32"))]
+#[cfg(not(feature = "m5stickc"))]
 static WATCHLIST: Mutex<RefCell<Watchlist>> = Mutex::new(RefCell::new(Watchlist::new()));
 
 /// Get a snapshot of the current filter config.
@@ -323,13 +312,19 @@ async fn wifi_channel_hop_task() {
 /// Receives advertisement reports from the BLE stack runner, parses them
 /// using `BleAdvParser`, and pushes results to the scan channel.
 /// Called synchronously from the runner — must not block.
+#[cfg(feature = "m5stickc")]
+mod ble_runtime;
+static SCAN_SETTING: AtomicU8 = AtomicU8::new(0);
 struct ScanEventHandler;
 
 impl EventHandler for ScanEventHandler {
     fn on_adv_reports(&self, mut it: LeAdvReportsIter<'_>) {
+        let setting =
+            core::num::NonZeroU8::new(SCAN_SETTING.load(Ordering::Relaxed)).map(|ch| ch.get());
         while let Some(Ok(report)) = it.next() {
             let addr_bytes: &[u8; 6] = report.addr.raw().try_into().unwrap();
-            let event = scanner::BleAdvParser::parse(addr_bytes, report.rssi, report.data);
+            let mut event = scanner::BleAdvParser::parse(addr_bytes, report.rssi, report.data);
+            event.configured_scan_channel = setting;
             if SCAN_CHANNEL.try_send(ScanEvent::Ble(event)).is_err() {
                 record_scan_drop();
             }
@@ -354,14 +349,16 @@ async fn main(spawner: embassy_executor::Spawner) {
     });
     let peripherals = esp_hal::init(config);
     #[cfg(feature = "m5stickc")]
-    let serial = {
+    let (rx, serial) = {
         // Configure once; transfer the handle to the sole runtime writer.
-        let serial = esp_hal::uart::UartTx::new(
+        let serial = esp_hal::uart::Uart::new(
             peripherals.UART0,
             esp_hal::uart::Config::default().with_baudrate(460_800),
         )
         .expect("UART0 configuration failed")
-        .with_tx(peripherals.GPIO1);
+        .with_tx(peripherals.GPIO1)
+        .with_rx(peripherals.GPIO3)
+        .split();
         // Separate any boot-ROM bytes sent at 115200 from application logs.
         esp_println::println!();
         serial
@@ -630,16 +627,7 @@ async fn main(spawner: embassy_executor::Spawner) {
                     // waits for its HCI Reset to finish before touching the selector.
                     let ready = stack.command(ReadLocalVersionInformation::new()).await;
                     if ready.is_err()
-                        || !configure_channel(CONFIGURED_SCAN_CHANNEL, |mode| {
-                            // SAFETY: ESP32 libbtdm_app (esp-wifi-sys-esp32 0.1.0),
-                            // C scan_mode_config_t in/out. Only 1..=3, once after
-                            // controller init, before the first legacy scan.
-                            // https://github.com/espressif/esp-idf/issues/4705#issuecomment-705937243
-                            unsafe extern "C" {
-                                fn scan_channel_setting(mode: u32) -> u32;
-                            }
-                            unsafe { scan_channel_setting(mode) }
-                        })
+                        || !configure_channel(CONFIGURED_SCAN_CHANNEL, ble_runtime::select_channel)
                     {
                         report_ble_failure(
                             ingress_failure()
@@ -649,6 +637,10 @@ async fn main(spawner: embassy_executor::Spawner) {
                         ble_terminal.signal(());
                         return;
                     }
+                    SCAN_SETTING.store(
+                        airhound::ble_scan_control::CONFIGURED_SCAN_CHANNEL.unwrap_or(0),
+                        Ordering::Relaxed,
+                    );
                     log::info!(
                         "BLE configured scan channel: {}",
                         CONFIGURED_SCAN_CHANNEL.unwrap()
@@ -687,9 +679,18 @@ async fn main(spawner: embassy_executor::Spawner) {
                 log::info!("WiFi sniffer initialized in promiscuous mode");
                 log::info!("BLE scan started (active, continuous, duplicate filtering disabled)");
                 log::info!("Radio capture ready: ms={}", Instant::now().as_millis());
-                // Reports flow through ScanEventHandler on the runner. Retain the
-                // RAII session until cancellation without an otherwise idle timer.
+                #[cfg(not(feature = "m5stickc"))]
                 airhound::ble_scan_control::retain_scan_session(session).await;
+                #[cfg(feature = "m5stickc")]
+                {
+                    ble_runtime::run(rx.into_async(), |cmd| stack.command(cmd)).await;
+                    drop(session);
+                    report_ble_failure(
+                        ingress_failure().unwrap_or(airhound::ble_health::Failure::ScanStartFailed),
+                    );
+                    log::error!("BLE retune failed; ingestion stopped, radio state unknown");
+                    ble_terminal.signal(());
+                }
             },
             // ── GATT server: advertise, connect, notify ─────────────────────
             async {
@@ -1143,7 +1144,7 @@ fn handle_ble_event(ble: &BleEvent, config: &FilterConfig, output_tx: &OutputSen
         mac: &mac_str,
         name: &ble.name,
         rssi: ble.rssi,
-        configured_scan_channel: airhound::ble_scan_control::CONFIGURED_SCAN_CHANNEL,
+        configured_scan_channel: ble.configured_scan_channel,
         uuid: None, // TODO: format primary UUID if present
         mfr: ble.manufacturer_id,
         matches: &result.matches,
@@ -1462,6 +1463,8 @@ async fn publish_command(msg: &DeviceMessage<'_>, output_tx: &OutputSender<'_>) 
 /// and scanning state, responds to status requests.
 #[embassy_executor::task]
 async fn command_task() {
+    #[cfg(feature = "m5stickc")]
+    let watchlist = memory::allocate_watchlist();
     let cmd_rx = CMD_CHANNEL.receiver();
     let output_tx = output_sender();
 
@@ -1482,6 +1485,9 @@ async fn command_task() {
                 &mut scanning,
                 board::HAS_BUZZER,
                 Some((
+                    #[cfg(feature = "m5stickc")]
+                    &mut *watchlist,
+                    #[cfg(not(feature = "m5stickc"))]
                     &mut WATCHLIST.borrow(cs).borrow_mut(),
                     &mut MAC_INDEX.borrow(cs).borrow_mut(),
                 )),

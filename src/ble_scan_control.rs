@@ -3,7 +3,7 @@
 use bt_hci::cmd::le::LeSetScanEnable;
 use core::future::Future;
 
-/// One immutable request per firmware image. No selector call on normal builds.
+/// Legacy boot default. A runtime plan can replace this setting.
 /// This is configuration, never a measurement of an individual packet.
 pub const CONFIGURED_SCAN_CHANNEL: Option<u8> = match (
     cfg!(feature = "m5-ble-ch37"),
@@ -21,13 +21,33 @@ pub const CONFIGURED_SCAN_CHANNEL: Option<u8> = match (
 /// Check its echoed selector before starting a scan. Never silently fall back.
 pub fn configure_channel(channel: Option<u8>, select: impl FnOnce(u32) -> u32) -> bool {
     match channel {
-        None => true,
+        None => select(0) == 0,
         Some(ch @ 37..=39) => {
             let mode = u32::from(ch - 36);
             select(mode) == mode
         }
         Some(_) => false,
     }
+}
+
+/// Preserve the RAII guard outside this operation. Do not publish a new
+/// setting while the runner can still dispatch buffered reports.
+pub async fn retune<E, F: Future<Output = Result<(), E>>>(
+    channel: Option<u8>,
+    setting: &core::sync::atomic::AtomicU8,
+    select: impl FnOnce(u32) -> u32,
+    mut command: impl FnMut(LeSetScanEnable) -> F,
+) -> bool {
+    use core::sync::atomic::Ordering;
+    setting.store(0, Ordering::Relaxed);
+    if command(LeSetScanEnable::new(false, false)).await.is_err()
+        || !configure_channel(channel, select)
+        || command(LeSetScanEnable::new(true, false)).await.is_err()
+    {
+        return false;
+    }
+    setting.store(channel.unwrap_or(0), Ordering::Relaxed);
+    true
 }
 
 /// Which awaited operation prevented capture readiness.
@@ -85,9 +105,11 @@ mod tests {
 
     #[test]
     fn fixed_channel_requires_exact_controller_acknowledgement() {
-        assert!(configure_channel(None, |_| panic!(
-            "automatic must not call the vendor API"
-        )));
+        assert!(configure_channel(None, |mode| {
+            assert_eq!(mode, 0);
+            0
+        }));
+        assert!(!configure_channel(None, |_| 1));
         for (channel, mode) in [(37, 1), (38, 2), (39, 3)] {
             assert!(configure_channel(Some(channel), |selector| {
                 assert_eq!(selector, mode);
@@ -99,6 +121,47 @@ mod tests {
         }
         for ch in [0, 1, 36, 40, 255] {
             assert!(!configure_channel(Some(ch), |_| panic!("invalid channel")));
+        }
+    }
+
+    #[test]
+    fn retune_commits_only_after_both_hci_acks_and_the_correct_echo() {
+        use core::sync::atomic::{AtomicU8, Ordering};
+        for fail_at in 0..=3 {
+            let step = Cell::new(0);
+            let tag = AtomicU8::new(37);
+            let operation = retune(
+                Some(39),
+                &tag,
+                |mode| {
+                    assert_eq!(step.replace(2), 1);
+                    assert_eq!(mode, 3);
+                    assert_eq!(tag.load(Ordering::Relaxed), 0);
+                    if fail_at == 2 {
+                        0
+                    } else {
+                        mode
+                    }
+                },
+                |cmd| {
+                    assert_eq!(tag.load(Ordering::Relaxed), 0);
+                    let n = step.get() + 1;
+                    step.set(n);
+                    let mut wire = [0; 5];
+                    cmd.write_hci(&mut wire[..]).unwrap();
+                    assert_eq!(wire, [0x0c, 0x20, 2, u8::from(n == 3), 0]);
+                    core::future::ready(if n == fail_at { Err(()) } else { Ok(()) })
+                },
+            );
+            assert_eq!(
+                pin!(operation).poll(&mut Context::from_waker(Waker::noop())),
+                Poll::Ready(fail_at == 0)
+            );
+            assert_eq!(step.get(), if fail_at == 0 { 3 } else { fail_at });
+            assert_eq!(
+                tag.load(Ordering::Relaxed),
+                if fail_at == 0 { 39 } else { 0 }
+            );
         }
     }
 

@@ -35,9 +35,42 @@ configuration and duplicate serial resources; it does not open the board or
 establish RF readiness. A Sniffle source and an AirHound source cannot claim the
 same port, including macOS `cu`/`tty` aliases.
 
-The source uses 8N1 without hardware flow control. It sends no commands and does
-not manipulate DTR/RTS. The OS or USB bridge can still change those lines on open.
+The source uses 8N1 without hardware flow control. With `ble_scan` omitted, the
+host sends no commands. It leaves DTR/RTS alone, though the OS or USB bridge
+can still change those lines on open.
 Close other serial monitors first. Port ownership stays exclusive until finish.
+
+## Optional M5 BLE scan plan
+
+For compatible M5StickC Plus2 firmware, add a `ble_scan` object inside `source`
+beside `baud`. Leave it out for older firmware or to listen without changing
+the device's current scan policy.
+
+| Value of `ble_scan` | Requested behavior |
+| --- | --- |
+| `{"mode":"automatic"}` | Explicitly return BLE channel selection to the device. |
+| `{"mode":"fixed","channel":37}` | Select one primary advertising channel, 37, 38 or 39. |
+| `{"mode":"rotating","channels":[37,38,39],"dwell_ms":1000}` | Cycle through two or three distinct primary channels in list order. Dwell per channel is 250–60000 ms inclusive. |
+| `{"mode":"coordinated"}` | Split unassigned primary channels across participating M5 receivers at session resolution. |
+
+The resolver reserves fixed channels and every channel in explicit rotations,
+then assigns unpinned Sniffle receivers. It distributes remaining channels in
+ascending order, round-robin across coordinated M5s in session order. With two
+M5s and no reservations the first rotates between 37 and 39 at 1000 ms per
+channel and the second stays on 38. A receiver assigned one channel stays fixed.
+If fewer channels remain than coordinated receivers, validation fails.
+Automatic and listen-only M5s reserve no channels and can overlap these plans.
+
+Use `airhound-hostd session validate --config PLAN` to inspect
+`resolved_config` and `requested_assignment.ble_scan` without opening ports.
+When a plan is present, the host waits up to 10 seconds after opening the port
+or detecting a reboot for `INFO - AirHound BLE control v1`. It then sends one
+request with a fresh token and waits up to 10 seconds for an acknowledgement
+matching both the token and plan. The host discards producer records until
+confirmation and repeats the handshake on reconnect. A timeout leaves the
+receiver unavailable. An acknowledgement confirms the request was accepted.
+It cannot establish which channel carried a packet or whether retuning lost
+observations.
 
 ## What the recording means
 
@@ -80,8 +113,8 @@ available. Already received records keep their original generation; paused
 observations are not replayed as new sightings on resume.
 
 Finish closes the serial transport. Neither action stops the device's autonomous
-radios or changes its buzzer. Existing firmware commands are accepted through BLE
-GATT, not the diagnostic UART. See the [command protocol](protocol.md).
+radios or changes its buzzer. Finish sends no reset to automatic scanning.
+The optional BLE scan request is separate from the [GATT command protocol](protocol.md).
 
 After a link/read failure the source reports unavailable and retries at two-second
 intervals, at most ten consecutive unsuccessful attempts. The configured endpoint

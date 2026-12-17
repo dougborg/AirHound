@@ -68,6 +68,7 @@ host's current location. See [GNSS session setup and evidence](gnss-wardriving.m
 | `native_ble` | Optional `adapter` | Linux BlueZ adapter ID such as `hci0`; omit on macOS, where CoreBluetooth manages selection |
 | `native_wifi` | No additional fields | macOS CoreWLAN scans; OS controls channels and scan timing |
 | `linux_wifi` | `interface` | Existing Linux monitor-mode interface; configure mode and channel externally |
+| `airhound_serial` | `port`, `baud`, optional `ble_scan` | [AirHound WiFi and BLE over serial](airhound-serial-source.md) |
 | `sniffle` | `port`, `python`, `helper`; optional `module_path`, `channel`, `coded` | Separate Sniffle process and serial receiver; see [firmware/host prerequisites](sniffle-source.md) |
 | `external_wifi` | `executable`, `firmware`, `channels`, `dwell_ms`; optional `usb_selector` | Standalone MT7610U receiver process; see [protocol and limitations](external-scanner-stream-v1.md) |
 | `ble_pcap` | `path` | Finite classic DLT256 BLE PCAP replay; see [supported framing](sniffle-source.md#replay) |
@@ -113,6 +114,10 @@ Each channel list must contain distinct supported receive channels, with
 limits remain in the [MT7610U channel guide](mt7610u-channels.md).
 
 ## Channel assignments
+
+Compatible M5 serial receivers support [optional BLE scan plans](airhound-serial-source.md#optional-m5-ble-scan-plan).
+Explicit fixed and rotating plans reserve channels before automatic Sniffle
+allocation. Coordinated M5s divide the remaining channels after that allocation.
 
 Sniffle receivers can pin primary advertising channel `37`, `38` or `39`. With
 `channel` omitted, the plan distributes automatic assignments among those three
@@ -268,7 +273,7 @@ This emits one `session_validation` JSON record with `schema_version: 1`.
 Successful validation exits zero and includes `resolved_config` plus per-receiver
 `requested_assignment` and shutdown budgets. It runs the same plan resolution,
 platform checks and local resource metadata checks as session startup, including
-automatic Sniffle primary-channel allocation. It does not initialize radios,
+Sniffle and coordinated M5 primary-channel allocation. It does not initialize radios,
 execute helpers, request scanner permissions or create capture files.
 
 `valid: true` means the configuration passed these checks; `readiness` remains
