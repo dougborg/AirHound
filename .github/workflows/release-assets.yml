@@ -2,6 +2,10 @@ name: Release packages
 
 on:
   workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
   pull_request:
     paths:
       - '.github/scripts/install-ubuntu-deps.sh'
@@ -63,6 +67,8 @@ jobs:
             board: xiao
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - name: Build and package firmware
         shell: bash
         env:
@@ -115,6 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
+          ref: ${{ inputs.revision || github.sha }}
           # macOS CFBundleVersion is the full reachable commit count.
           fetch-depth: ${{ matrix.fetch_depth }}
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f
@@ -146,6 +153,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - name: Package source, signatures, schemas and tools
         run: git archive --format=tar.gz --prefix=airhound-source/ --output=airhound-source.tar.gz HEAD
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -159,6 +168,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-assets-*

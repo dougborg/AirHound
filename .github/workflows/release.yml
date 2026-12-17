@@ -12,10 +12,12 @@ permissions:
 
 jobs:
   release-please:
+    concurrency: release-please-main
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      revision: ${{ steps.release.outputs.sha }}
     steps:
       # The release PR is opened with an installation token minted from the
       # release-please GitHub App instead of GITHUB_TOKEN, so the pull_request
@@ -52,11 +54,33 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+      # Draft releases aren't visible to the changelog baseline lookup. Do not
+      # re-propose the just-released changes while binaries are still building.
+      - name: Check for a pending preview
+        id: drafts
+        if: steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft and (.tag_name | startswith("airhound-v")))] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        if: steps.drafts.outputs.count == '0'
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
 
   build-release:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     uses: ./.github/workflows/release-assets.yml
+    with:
+      revision: ${{ needs.release-please.outputs.revision }}
 
   publish-release:
     needs: [release-please, build-release]
@@ -65,6 +89,18 @@ jobs:
       contents: write # attach binaries to the draft release and publish it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ needs.release-please.outputs.revision }}
+          persist-credentials: false
+      - name: Require the matching draft before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.release-please.outputs.revision }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -e --arg tag "$TAG" --arg revision "$REVISION" '[.[] | select(.tag_name == $tag and .draft and .target_commitish == $revision)] | length == 1'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-assets-*
@@ -91,3 +127,11 @@ jobs:
           name: "${{ needs.release-please.outputs.tag_name }} — Preview"
           body_path: docs/release-status.md
           append_body: true
+
+  verify-published:
+    needs: [release-please, publish-release]
+    uses: ./.github/workflows/release-verify.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets:
+      RELEASE_PLEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
