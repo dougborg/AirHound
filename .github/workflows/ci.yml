@@ -19,13 +19,36 @@ permissions:
   contents: read
 
 jobs:
+  select:
+    name: Select CI checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.diff.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 .github/scripts/select_ci.py
+
   workflows:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
       - name: Lint workflows and embedded shell scripts
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+      - name: Require a successful CI selection
+        if: needs.select.result != 'success'
+        run: exit 1
 
   # Rebase merges land every commit on main as written, and release-please reads
   # each one, so every commit in the pull request must be Conventional.
@@ -54,24 +77,37 @@ jobs:
           -- commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
 
   fmt:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'rust') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f # nightly
+        if: env.RUN_CHECKS == 'true'
         with:
           components: rustfmt
       - run: cargo fmt --check
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly
       - run: cd hostd && cargo fmt --check
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly
       - run: cargo fmt --manifest-path fuzz/Cargo.toml --check
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly
       - run: cargo fmt --manifest-path firmware-std/Cargo.toml --check
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly
 
@@ -140,22 +176,34 @@ jobs:
           check-jsonschema --schemafile schemas/desktop-remote-id.v1.schema.json schemas/examples/*.desktop-rid.json
 
   test:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'core') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f # nightly
+        if: env.RUN_CHECKS == 'true'
       - run: cargo test --locked --lib --no-default-features
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: nightly
       - name: Test optional UART integrity diagnostics
+        if: env.RUN_CHECKS == 'true'
         run: |
           cargo test --locked --lib --no-default-features --features uart-integrity-diagnostic
           python3 -B -m unittest discover -s experiments/uart-integrity -p 'test_*.py'
         env:
           RUSTUP_TOOLCHAIN: nightly
       - name: Verify and test bounded HCI queue
+        if: env.RUN_CHECKS == 'true'
         run: |
           python3 experiments/esp-radio-hci/check_source_lock.py
           rustc --edition=2021 --test experiments/esp-radio-hci/queue.rs -o "$RUNNER_TEMP/airhound-hci-tests"
@@ -164,29 +212,50 @@ jobs:
           RUSTUP_TOOLCHAIN: nightly
 
   clippy:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'core') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f # nightly
+        if: env.RUN_CHECKS == 'true'
         with:
           toolchain: stable
           components: clippy
       - run: cargo clippy --locked --lib --tests --no-default-features -- -D warnings
+        if: env.RUN_CHECKS == 'true'
         env:
           RUSTUP_TOOLCHAIN: stable
 
   audit:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'rust') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f # nightly
+        if: env.RUN_CHECKS == 'true'
       - name: Install cargo-audit
+        if: env.RUN_CHECKS == 'true'
         run: cargo install cargo-audit --locked
         env:
           RUSTUP_TOOLCHAIN: nightly
       - name: Audit dependencies
+        if: env.RUN_CHECKS == 'true'
         run: |
           cargo audit
           cargo audit --file firmware-std/Cargo.lock
@@ -197,43 +266,59 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: nightly
       - name: Audit hostd dependencies
+        if: env.RUN_CHECKS == 'true'
         run: cd hostd && cargo audit
         env:
           RUSTUP_TOOLCHAIN: nightly
 
   hostd:
-    runs-on: ${{ matrix.os }}
+    needs: select
+    if: ${{ !cancelled() }}
+    name: hostd (${{ matrix.os }})
+    runs-on: ${{ (needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'hostd')) && matrix.os || 'ubuntu-latest' }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
     permissions:
       contents: read
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'hostd') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
       - uses: dtolnay/rust-toolchain@0f1b44df7e9cbb178d781a242338dfa5e243ad7f # stable
+        if: env.RUN_CHECKS == 'true'
         with:
           toolchain: stable
           components: clippy
       - name: Install scanner dev dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libpcap-dev
+        if: env.RUN_CHECKS == 'true' && runner.os == 'Linux'
+        run: bash .github/scripts/install-ubuntu-deps.sh libdbus-1-dev libpcap-dev
       - name: Check
+        if: env.RUN_CHECKS == 'true'
         run: cd hostd && cargo check --locked
       - name: Clippy
+        if: env.RUN_CHECKS == 'true'
         run: cd hostd && cargo clippy --locked --all-targets -- -D warnings
       - name: Test
+        if: env.RUN_CHECKS == 'true'
         run: cd hostd && cargo test --locked
       - name: Public API build and tests
-        if: runner.os == 'macOS'
+        if: env.RUN_CHECKS == 'true' && runner.os == 'macOS'
         working-directory: hostd
         run: |
           cargo test --locked --no-default-features
           cargo clippy --locked --no-default-features --all-targets -- -D warnings
 
   build:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     container:
-      image: espressif/idf-rust:all_1.90.0.0
+      image: ${{ (needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'firmware')) && 'espressif/idf-rust:all_1.90.0.0' || 'ubuntu:24.04' }}
       options: --user root
       env:
         RUSTUP_HOME: /home/esp/.rustup
@@ -247,23 +332,31 @@ jobs:
           - name: m5stickc
             target: xtensa-esp32-none-elf
             features: m5stickc
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'firmware') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
 
       - name: Build ${{ matrix.name }}
+        if: env.RUN_CHECKS == 'true'
         run: |
           export PATH="/home/esp/.cargo/bin:$PATH"
           . /home/esp/export-esp.sh
           cargo build --locked --no-default-features --features ${{ matrix.features }} --release --target ${{ matrix.target }} -Z build-std=core,alloc
 
       - name: Check M5Stick startup stack reservation
-        if: matrix.name == 'm5stickc'
+        if: env.RUN_CHECKS == 'true' && matrix.name == 'm5stickc'
         run: |
           export PATH="/home/esp/.cargo/bin:$PATH"
           . /home/esp/export-esp.sh
           python3 scripts/check-firmware-memory.py target/xtensa-esp32-none-elf/release/airhound
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: env.RUN_CHECKS == 'true'
         with:
           name: elf-${{ matrix.name }}
           path: target/${{ matrix.target }}/release/airhound
@@ -272,7 +365,7 @@ jobs:
       # Run after uploading the normal ELF: selftest must never replace the
       # ordinary M5 release artifact consumed by downstream jobs.
       - name: Compile and check opt-in M5 retained diagnostics
-        if: matrix.name == 'm5stickc'
+        if: env.RUN_CHECKS == 'true' && matrix.name == 'm5stickc'
         run: |
           export PATH="/home/esp/.cargo/bin:$PATH"
           . /home/esp/export-esp.sh
@@ -282,9 +375,11 @@ jobs:
           done
 
   build-std:
+    needs: select
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     container:
-      image: espressif/idf-rust:all_1.90.0.0
+      image: ${{ (needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'firmware')) && 'espressif/idf-rust:all_1.90.0.0' || 'ubuntu:24.04' }}
       options: --user root
       env:
         RUSTUP_HOME: /home/esp/.rustup
@@ -300,16 +395,24 @@ jobs:
             target: xtensa-esp32-espidf
             chip: esp32
             features: m5stickc
+    env:
+      RUN_CHECKS: ${{ needs.select.result != 'success' || !contains(needs.select.outputs.skip, 'firmware') }}
     steps:
+      - name: Report unaffected check
+        if: env.RUN_CHECKS != 'true'
+        run: echo "No relevant changes" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: env.RUN_CHECKS == 'true'
 
       - name: Build ${{ matrix.name }}
+        if: env.RUN_CHECKS == 'true'
         run: |
           export PATH="/home/esp/.cargo/bin:$PATH"
           . /home/esp/export-esp.sh
           cd firmware-std && MCU=${{ matrix.chip }} cargo build --locked --no-default-features --features ${{ matrix.features }} --release --target ${{ matrix.target }} -Z build-std=std,panic_abort
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: env.RUN_CHECKS == 'true'
         with:
           name: elf-${{ matrix.name }}
           path: firmware-std/target/${{ matrix.target }}/release/airhound-std
@@ -331,8 +434,8 @@ jobs:
 
   # Optional execution evidence, never a substitute for hardware validation.
   wokwi:
-    needs: [build, simulation-config]
-    if: needs.simulation-config.outputs.enabled == 'true'
+    needs: [select, build, simulation-config]
+    if: ${{ !contains(needs.select.outputs.skip, 'firmware') && needs.simulation-config.outputs.enabled == 'true' }}
     runs-on: ubuntu-latest
     env:
       WOKWI_CLI_TOKEN: ${{ secrets.WOKWI_CLI_TOKEN }}
@@ -352,8 +455,8 @@ jobs:
           expect_text: "AirHound v"
 
   preview-binaries:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    needs: build
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && !contains(needs.select.outputs.skip, 'firmware')
+    needs: [select, build]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -382,8 +485,8 @@ jobs:
           retention-days: 14
 
   preview-binaries-std:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    needs: build-std
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && !contains(needs.select.outputs.skip, 'firmware')
+    needs: [select, build-std]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -413,8 +516,8 @@ jobs:
 
   preview-comment:
     name: Post Artifact Links
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && !cancelled()
-    needs: [preview-binaries, preview-binaries-std]
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && !cancelled() && needs.select.result == 'success' && !contains(needs.select.outputs.skip, 'firmware')
+    needs: [select, preview-binaries, preview-binaries-std]
     runs-on: ubuntu-latest
     permissions:
       contents: read # sparse checkout of .github/scripts

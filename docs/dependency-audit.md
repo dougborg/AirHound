@@ -11,12 +11,29 @@ The shared API and client crates use the `hostd` lockfile.
 eight directories. Embassy updates stay together for firmware testing. Other
 major Rust updates group by dependency name across compatible directories.
 GitHub Actions and website minor and patch upgrades have separate groups.
-Security updates use their own schedule and can arrive separately.
+To limit simultaneous CI runs, Cargo can have three open version PRs and
+Actions and npm can each have two. These are shared limits within each
+ecosystem. A stalled major upgrade occupies a slot until reviewed or closed.
+[Security updates have a separate limit](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#open-pull-requests-limit).
 
 Review the lockfile changes and CI results for each affected project. A minor
 version change can still break a pre-1.0 Rust API. If a dependency blocks a
 batch, isolate that change and retain its compatibility checks. Keep Flipper SDK
 changes subject to hardware acceptance.
+
+### Website TypeScript migration
+
+[PR #207](https://github.com/dougborg/AirHound/pull/207) proposes TypeScript 7.
+The website lockfile pins `@astrojs/check` 0.9.12 (TypeScript 5 or 6) and
+Volar packages that require TypeScript below 7. Dependabot skips routine
+TypeScript major bumps while those constraints remain. The
+[SemVer rule](https://github.blog/changelog/2021-05-21-dependabot-version-updates-can-now-ignore-major-minor-patch-releases/)
+keeps minor, patch and security updates eligible.
+
+When updating Astro tooling, check the TypeScript peer ranges in
+`website/package-lock.json`. Once they accept 7, remove the TypeScript ignore
+rule with the migration and run `npm ci`, `npm run validate` and `npm run check`
+from `website/` without bypassing peer checks.
 
 ## heapless review (2026-11-21)
 

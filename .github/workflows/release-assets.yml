@@ -4,6 +4,7 @@ on:
   workflow_call:
   pull_request:
     paths:
+      - '.github/scripts/install-ubuntu-deps.sh'
       - '.github/workflows/release*.yml'
       - 'scripts/package-*.py'
       - 'scripts/check-release-assets.py'
@@ -124,7 +125,7 @@ jobs:
           python-version: '3.12'
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libpcap-dev libudev-dev pkg-config
+        run: bash .github/scripts/install-ubuntu-deps.sh libdbus-1-dev libpcap-dev libudev-dev pkg-config
       - name: Build desktop and package both executables
         shell: bash
         run: |

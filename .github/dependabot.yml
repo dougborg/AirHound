@@ -11,6 +11,7 @@ updates:
       - "/clients/mcp"
       - "/clients/tui"
       - "/companions/flipper"
+    open-pull-requests-limit: 3
     schedule:
       interval: "weekly"
     # The installed Flipper API target requires deliberate hardware acceptance.
@@ -32,6 +33,7 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    open-pull-requests-limit: 2
     schedule:
       interval: "weekly"
     commit-message:
@@ -51,8 +53,14 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/website"
+    open-pull-requests-limit: 2
     schedule:
       interval: "weekly"
+    # Remove when Astro check and Volar accept TypeScript 7 (PR #207).
+    # SemVer ignores apply only to routine version updates.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       website-minor-and-patch:
         update-types: ["minor", "patch"]
