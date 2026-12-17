@@ -5,9 +5,9 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+pub(super) struct Fixture(PathBuf);
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
             "ah-store-{}-{}",
             std::process::id(),
@@ -37,7 +37,7 @@ fn record(source: &str) -> RecordInput {
         }),
     }
 }
-fn setup(f: &Fixture) -> (Store, String) {
+pub(super) fn setup(f: &Fixture) -> (Store, String) {
     let mut store = Store::open(&f.database()).unwrap();
     let run = store
         .start(RecordingMode::Replay, &json!({"fixture":true}))

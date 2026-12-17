@@ -438,8 +438,14 @@ live service pause/resume and hardware cleanup still need acceptance checks.
 One writer owns a database at a time. Records include original source tags,
 capture timestamps, replay markers and detection evidence; missing identities
 remain missing. Session-level status records use a separate logical source.
-The bounded queue fails explicitly on overflow; an enqueue is not a durable
-commit. A successful capture exit waits for accepted records to commit before
+The writer accepts bursts up to 4,096 queue entries or 16 MiB of encoded
+record payloads, whichever fills first. Pause and resume barriers share the
+same FIFO. The SQLite worker can hold one additional batch of up to 128
+records (128 KiB per payload). The byte limits exclude metadata and allocator
+overhead. At 400 records per second, the entry limit provides about ten
+seconds of buffering when payloads average at most 4 KiB. Sustained overload
+still fails the capture explicitly. Only committed records are durable.
+A successful capture exit waits for accepted records to commit before
 marking the run finished. Failed capture preserves committed records with a
 failed state. If full storage also prevents the terminal transaction, the
 capture service keeps that run failed in its API, exposes `storage_recovery`

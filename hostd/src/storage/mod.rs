@@ -91,6 +91,35 @@ pub struct RecordInput {
     /// Exact structured record, including original clock and replay/evidence fields.
     pub payload: Value,
 }
+// Keep the validated representation in the writer queue, not the larger JSON tree.
+struct EncodedRecord {
+    source_id: String,
+    received_at_us: i64,
+    kind: String,
+    payload: Box<str>,
+}
+
+impl RecordInput {
+    fn encode(&self) -> io::Result<EncodedRecord> {
+        identifier(&self.source_id)?;
+        if self.received_at_us < 0 {
+            return Err(invalid("invalid recording timestamp"));
+        }
+        let kind = self
+            .payload
+            .get("type")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty() && v.len() <= 128)
+            .ok_or_else(|| invalid("record requires a bounded type"))?;
+        Ok(EncodedRecord {
+            source_id: self.source_id.clone(),
+            received_at_us: self.received_at_us,
+            kind: kind.to_owned(),
+            payload: json(&self.payload, MAX_RECORD_BYTES)?.into_boxed_str(),
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StoredRecord {
     /// Derived presentation only; the persisted payload remains exact.
@@ -302,6 +331,14 @@ impl Store {
         if records.len() > MAX_BATCH_RECORDS {
             return Err(invalid("storage batch exceeds record limit"));
         }
+        let batch = records
+            .iter()
+            .map(RecordInput::encode)
+            .collect::<io::Result<Vec<_>>>()?;
+        self.append_encoded(run, &batch)
+    }
+
+    fn append_encoded(&mut self, run: &str, records: &[EncodedRecord]) -> io::Result<()> {
         let tx = self.connection.transaction().map_err(sql)?;
         let state: Option<String> = tx
             .query_row("SELECT state FROM runs WHERE id=?1", [run], |r| r.get(0))
@@ -310,16 +347,21 @@ impl Store {
         if !matches!(state.as_deref(), Some("recording" | "paused")) {
             return Err(invalid("run is not accepting records"));
         }
-        for record in records {
-            identifier(&record.source_id)?;
-            let kind = record
-                .payload
-                .get("type")
-                .and_then(Value::as_str)
-                .filter(|v| !v.is_empty() && v.len() <= 128)
-                .ok_or_else(|| invalid("record requires a bounded type"))?;
-            let payload = json(&record.payload, MAX_RECORD_BYTES)?;
-            tx.execute("INSERT INTO records(run_id,source_id,kind,received_at_us,payload_json) VALUES(?1,?2,?3,?4,?5)",params![run,record.source_id,kind,record.received_at_us,payload]).map_err(sql)?;
+        {
+            let mut insert = tx.prepare_cached(
+                "INSERT INTO records(run_id,source_id,kind,received_at_us,payload_json) VALUES(?1,?2,?3,?4,?5)"
+            ).map_err(sql)?;
+            for record in records {
+                insert
+                    .execute(params![
+                        run,
+                        record.source_id,
+                        record.kind,
+                        record.received_at_us,
+                        record.payload.as_ref()
+                    ])
+                    .map_err(sql)?;
+            }
         }
         tx.execute(
             "UPDATE runs SET record_count=record_count+?2 WHERE id=?1",
