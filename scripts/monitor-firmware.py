@@ -14,7 +14,8 @@ MAX_LINE = 16 * 1024
 
 
 class Monitor:
-    def __init__(self, board, version, require_psram=False):
+    def __init__(self, board, version, require_psram=False, expected_ble_channel=None):
+        self.expected_ble_channel = expected_ble_channel
         self.board, self.version = board, version
         self.require_psram = require_psram
         self.stream_stats = []
@@ -55,6 +56,12 @@ class Monitor:
                 return
             kind = value.get('type')
             if kind == 'ble':
+                configured = value.get('configured_scan_channel')
+                if 'configured_scan_channel' in value and (
+                        type(configured) is not int or configured not in (37, 38, 39)):
+                    self.failures.add('invalid configured BLE scan channel')
+                if self.expected_ble_channel is not None and configured != self.expected_ble_channel:
+                    self.failures.add('missing or unexpected configured BLE scan channel')
                 if not valid_utf8:
                     self.integrity_errors['invalid_utf8'] += 1
                     self.failures.add('invalid UTF-8 BLE record')
@@ -127,7 +134,7 @@ class Monitor:
             self.psram_ready = True
         if 'AirHound v' in line and 'starting on' in line:
             self.boots += 1
-        if re.search(r'panicked at|Guru Meditation|abort\(\)|memory allocation of .* failed|ERROR -', line):
+        if re.search(r'Detected a write to the stack guard|panicked at|Guru Meditation|abort\(\)|memory allocation of .* failed|ERROR -', line):
             self.failures.add('firmware error or panic in serial log')
         for marker, name in [('WiFi sniffer initialized', 'wifi'), ('BLE scan started', 'ble_scan'),
                              ('BLE advertising as', 'ble_advertising'),
@@ -137,6 +144,8 @@ class Monitor:
 
     def summary(self, elapsed):
         failures = set(self.failures)
+        if self.expected_ble_channel is not None and not self.types['ble']:
+            failures.add('no BLE observations to verify configured channel')
         if self.boots > 1:
             failures.add('multiple firmware startups during observation')
         if len(self.statuses) < 2:
@@ -150,6 +159,7 @@ class Monitor:
         return {'schema_version': 1, 'passed': not failures, 'failures': sorted(failures),
                 'board': self.board, 'version': self.version, 'observed_seconds': elapsed,
                 'boot_count': self.boots, 'initialized': sorted(self.initialized),
+                'expected_ble_channel': self.expected_ble_channel,
                 'message_counts': dict(self.types),
                 'integrity_errors': dict(self.integrity_errors),
                 'observation_counts': dict(self.observation_counts),
@@ -167,6 +177,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', required=True)
     parser.add_argument('--baud', type=int, default=115200, choices=(115200, 460800, 921600))
+    parser.add_argument('--expect-ble-channel', type=int, choices=(37, 38, 39),
+                        help='Require BLE records with this configured channel (does not verify RF isolation)')
     parser.add_argument('--reset', action='store_true', help='Reset ESP32 via RTS with GPIO0 released before observation')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--seconds', type=float, default=120)
@@ -178,7 +190,7 @@ def main():
         parser.error('seconds must be between 35 and 3600')
     import serial  # Optional hardware tool: pip install pyserial.
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    monitor = Monitor(args.board, args.version, args.require_psram)
+    monitor = Monitor(args.board, args.version, args.require_psram, args.expect_ble_channel)
     started = time.monotonic()
     total, pending = 0, bytearray()
     port = serial.Serial(port=None, baudrate=args.baud, timeout=0.25)

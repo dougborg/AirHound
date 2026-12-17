@@ -39,7 +39,7 @@ prevents BLE scanning. Check the selector ABI again when changing the pinned
 `esp-wifi-sys-esp32` 0.1.0 library. Wi-Fi hopping is independent.
 
 Fixed builds reserve more stack space by staging two outgoing BLE GATT
-notifications instead of four. Slow GATT subscribers may see more drops.
+records instead of four. Slow GATT subscribers may see more drops.
 The UART observation pool and incoming scan queues retain their normal sizes.
 
 Fixed builds include `configured_scan_channel` on serial BLE observations.
@@ -47,6 +47,10 @@ The value describes the boot configuration. HCI still supplies no per-packet
 receive channel. AirHound keeps the measured channel and frequency unset.
 Update strict device-message validators before consuming this extension.
 Older hostd builds may retain the field only in `producer_record`.
+
+Pass `--expect-ble-channel 37` to `scripts/monitor-firmware.py` to check that
+every BLE record reports the selected configuration. Use the matching value
+for 38 or 39.
 
 A fixed scanner can miss advertisers on other channels. Use the regular
 `m5stickc` build to restore controller-managed scanning. For RF acceptance,
@@ -58,9 +62,9 @@ isolation.
 
 ## Delivery and loss
 
-Radio callbacks and event processing never wait for a slow consumer. Bounded queues are retained (M5: 20 compact scan-event slots, four serialized
-output slots); no framebuffer, larger heap, or growing history is
-introduced. A `stream_stats` record is attempted every 30 seconds:
+Radio callbacks and event processing never wait for a slow consumer. The
+no_std M5 uses 20 compact scan-event slots and a [64-slot PSRAM UART
+pool](m5-stream-performance.md). GATT forwarding has its own bounded queue. A `stream_stats` record is attempted every 30 seconds:
 
 - `scan_drops`: parsed observations rejected by the scan queue.
 - `output_drops`: serialized records rejected by the shared output queue.
