@@ -1,4 +1,5 @@
 //! Sole scanner-side owner of UART commands and retuning deadlines.
+use airhound::ble_health::Retune;
 use airhound::ble_plan::{Decoder, Plan};
 use bt_hci::cmd::le::LeSetScanEnable;
 
@@ -17,10 +18,15 @@ pub(super) fn select_channel(mode: u32) -> u32 {
     unsafe { scan_channel_setting(mode) }
 }
 
-pub async fn run<E, F: core::future::Future<Output = Result<(), E>>>(
+pub async fn run<E, F: core::future::Future<Output = Result<(), trouble_host::BleHostError<E>>>>(
     mut rx: UartRx<'static, esp_hal::Async>,
     mut command: impl FnMut(LeSetScanEnable) -> F,
+) -> (
+    Retune,
+    Option<core::num::NonZeroU8>,
+    Option<airhound::ble_health::Attempt>,
 ) {
+    let mut ordinal = 0u32;
     let mut decoder = Decoder::default();
     let mut announce = Instant::now();
     let mut rotate = Instant::MAX;
@@ -67,22 +73,36 @@ pub async fn run<E, F: core::future::Future<Output = Result<(), E>>>(
             }
         };
         let next = plan.channel(index);
-        if old != next
-            && !matches!(
-                with_timeout(
-                    Duration::from_secs(5),
-                    airhound::ble_scan_control::retune(
-                        next,
-                        &super::SCAN_SETTING,
-                        select_channel,
-                        &mut command
-                    )
-                )
-                .await,
-                Ok(true)
+        if old != next {
+            ordinal = ordinal.saturating_add(1);
+            let attempt = core::num::NonZeroU32::new(ordinal).map(|n| (n, old, next));
+            // Keep one deadline across both commands. Only a returned HCI
+            // error carries a controller status. Never retry after timeout.
+            let timeout = core::cell::Cell::new(Retune::DisableTimeout);
+            match with_timeout(
+                Duration::from_secs(5),
+                airhound::ble_scan_control::retune(
+                    next,
+                    &super::SCAN_SETTING,
+                    &timeout,
+                    select_channel,
+                    &mut command,
+                ),
             )
-        {
-            return;
+            .await
+            {
+                Ok(Ok(())) => {}
+                Err(_) => return (timeout.get(), None, attempt),
+                Ok(Err((stage, error))) => {
+                    let status = match error {
+                        Some(trouble_host::BleHostError::BleHost(trouble_host::Error::Hci(
+                            err,
+                        ))) => core::num::NonZeroU8::new(err.to_status().into_inner()),
+                        _ => None,
+                    };
+                    return (stage, status, attempt);
+                }
+            }
         }
         rotate = match plan {
             Plan::Rotating { dwell_ms, .. } => {
@@ -95,7 +115,7 @@ pub async fn run<E, F: core::future::Future<Output = Result<(), E>>>(
                 .commit_ble_ack(plan, id, Instant::now().as_micros())
                 .is_err()
             {
-                return;
+                return (Retune::AckClosed, None, None);
             }
         }
     }

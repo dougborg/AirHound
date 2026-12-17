@@ -1,0 +1,16 @@
+{
+  "type": "status",
+  "scanning": true,
+  "uptime": 120,
+  "heap_free": 1300,
+  "ble_clients": 0,
+  "board": "m5stickc_plus2",
+  "version": "0.3.0",
+  "ble": {
+    "state": "failed",
+    "reason": "scan_start_failed",
+    "retune": "enable_failed",
+    "attempt": [7, 38, 39],
+    "hci_status": 12
+  }
+}

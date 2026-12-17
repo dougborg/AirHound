@@ -291,3 +291,25 @@ logged without panicking. This is experimental source behavior, not a claim that
 the intermittent freeze is fixed or that remaining internal heap is sufficient.
 Periodic free-heap samples establish only a sampled minimum, not the lowest
 transient free memory between samples.
+
+### Runtime BLE control failures
+
+Firmware retains the legacy `scan_start_failed` reason for compatibility.
+When `ble.retune` is present, it identifies a runtime failure. Without this
+field the reason alone cannot distinguish startup failure from a retune on
+older firmware.
+
+- `disable_failed` or `enable_failed` means the HCI operation returned an
+  error. `hci_status` gives the nonzero controller status when available.
+- `disable_timeout` or `enable_timeout` identifies the command pending when
+  the shared five-second deadline expired. The controller state is uncertain.
+- `selector_mismatch` means the channel selector did not echo the request.
+- `ack_closed` means the UART output pool closed before a reserved reply
+  could commit. This can happen even when the setting did not change.
+  A closed output path may also prevent delivery of this status.
+
+For a failed channel change, `attempt` holds the one-based retune count
+since boot, previous setting and requested setting, in that order.
+The count saturates at 4294967295. A null setting means automatic mode.
+These are configuration values. Actual packet channels remain unknown.
+A terminal failure stops BLE control without retrying the operation.

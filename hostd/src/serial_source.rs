@@ -51,6 +51,7 @@ struct Stats {
     uptime: Option<u32>,
     producer: Option<Value>,
     ble: Option<device_stream::BleHealth>,
+    unconfirmed_retune: Option<device_stream::BleHealth>,
     scanning: Option<bool>,
 }
 impl Stats {
@@ -78,6 +79,7 @@ impl Stats {
         control: &ScanControl,
         mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
     ) -> io::Result<()> {
+        self.unconfirmed_retune = None;
         if self.pending == Some(Pending::Ack) {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -122,6 +124,9 @@ impl Stats {
                 Some(Pending::Ack) => "awaiting_ack",
                 None => "acknowledged",
             });
+            if let Some(failure) = &self.unconfirmed_retune {
+                status["unconfirmed_retune_failure"] = json!(failure);
+            }
             status["unconfirmed_discarded_records"] = json!(self.unconfirmed_discarded);
             status["incompatible_ble_records"] = json!(self.incompatible_ble);
         }
@@ -176,12 +181,7 @@ fn project_ble(
     let (phase, reason) = match ble.state {
         BleState::Initializing => (Phase::Initializing, "firmware_ble_initializing"),
         BleState::Running => (Phase::Running, "firmware_ble_running"),
-        BleState::Failed => (
-            Phase::Unavailable,
-            ble.reason
-                .as_ref()
-                .map_or("firmware_ble_failed", |reason| reason.health_reason()),
-        ),
+        BleState::Failed => (Phase::Unavailable, ble.failure_reason()),
     };
     control.set_health(Scanner::Ble, phase, reason);
 }
@@ -229,6 +229,7 @@ pub async fn scan(
                 stats.uptime = None;
                 stats.producer = None;
                 stats.ble = None;
+                stats.unconfirmed_retune = None;
                 stats.scanning = None;
                 control.set_receiver(Receiver {
                     firmware: None,
@@ -415,6 +416,7 @@ async fn consume<R: AsyncRead + AsyncWrite + Unpin>(
                     && raw == plan.ack(stats.token).as_bytes()
                 {
                     stats.pending = None;
+                    stats.unconfirmed_retune = None;
                     let _ = tx.try_send(stats.status("ble_plan_acknowledged"));
                 }
             }
@@ -458,6 +460,13 @@ async fn consume<R: AsyncRead + AsyncWrite + Unpin>(
                 stats.uptime = Some(*uptime);
             }
             if stats.pending.is_some() {
+                // This could be a queued failure from an earlier owner. Keep
+                // diagnostics separate from confirmed health and observations.
+                if let Kind::Status { ble: Some(ble), .. } = &record.kind {
+                    if ble.retune.is_some() {
+                        stats.unconfirmed_retune = Some(ble.clone());
+                    }
+                }
                 stats.unconfirmed_discarded += 1;
                 continue;
             }
@@ -772,6 +781,70 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn pending_retune_failure_is_isolated_and_cleared_on_ack_or_reboot() {
+        for outcome in ["timeout", "ack", "reboot"] {
+            let plan = Plan::Fixed(37);
+            let (mut device, mut port) = tokio::io::duplex(4096);
+            let (tx, mut rx) = mpsc::channel(32);
+            let control = ScanControl::new(true);
+            let mut stats = Stats {
+                plan: Some(plan),
+                ..Stats::default()
+            };
+            let mut reader = Box::pin(consume(&mut port, "fixture", &tx, &control, &mut stats));
+            device
+                .write_all(b"INFO - AirHound BLE control v1\n")
+                .await
+                .unwrap();
+            pending(reader.as_mut()).await;
+            let failure = json!({"state":"failed","reason":"scan_start_failed","retune":"disable_timeout","attempt":[2,38,37]});
+            let record = firmware_status(15, Some(failure.clone()));
+            device
+                .write_all(format!("{record}\n").as_bytes())
+                .await
+                .unwrap();
+            device.write_all(WIFI).await.unwrap();
+            pending(reader.as_mut()).await;
+            match outcome {
+                "ack" => {
+                    device
+                        .write_all(format!("{}\n", plan.ack(1)).as_bytes())
+                        .await
+                        .unwrap();
+                    pending(reader.as_mut()).await;
+                    control.shutdown();
+                    reader.await.unwrap();
+                }
+                "reboot" => {
+                    device
+                        .write_all(b"INFO - AirHound v0.3.0 starting on m5stickc_plus2\n")
+                        .await
+                        .unwrap();
+                    assert_eq!(reader.await.unwrap_err().kind(), io::ErrorKind::Interrupted);
+                }
+                _ => {
+                    tokio::time::advance(ACK_WAIT).await;
+                    assert_eq!(reader.await.unwrap_err().kind(), io::ErrorKind::TimedOut);
+                }
+            }
+            let ScanEvent::FirmwareStatus(status) = stats.status("stopped") else {
+                unreachable!()
+            };
+            assert_eq!(
+                status["unconfirmed_retune_failure"],
+                if outcome == "timeout" {
+                    failure
+                } else {
+                    Value::Null
+                }
+            );
+            assert!(stats.ble.is_none());
+            assert!(!std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|event| matches!(event, ScanEvent::Firmware { .. })));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn pending_command_requires_matching_ack_and_never_retries_on_timeout() {
         let plan = Plan::Fixed(37);
         let (mut device, mut port) = tokio::io::duplex(4096);
@@ -979,6 +1052,19 @@ mod tests {
         assert!(stats.ble.is_none());
         let (control, _) = read_fixture(&[firmware_status(1, None)]).await;
         assert_eq!(control.health().ble.state, Phase::Initializing);
+    }
+
+    #[tokio::test]
+    async fn retune_failure_preserves_wifi_and_controller_evidence() {
+        let ble = json!({"state":"failed","reason":"scan_start_failed","retune":"enable_failed","hci_status":12,"attempt":[1832,39,38]});
+        let wifi = serde_json::from_slice(WIFI).unwrap();
+        let (control, stats) = read_fixture(&[wifi, firmware_status(20, Some(ble.clone()))]).await;
+        assert_eq!(control.health().wifi.state, Phase::Running);
+        assert_eq!(
+            control.health().ble.reason,
+            "firmware_ble_retune_enable_failed"
+        );
+        assert_eq!(serde_json::to_value(stats.ble).unwrap(), ble);
     }
 
     #[tokio::test]

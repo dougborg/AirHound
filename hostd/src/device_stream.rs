@@ -1,6 +1,7 @@
 //! Bounded ingestion of the existing AirHound firmware NDJSON contract.
 //! Device uptime and producer evidence are never presented as host capture time
 //! or attached to another sighting by a non-unique (address, uptime) pair.
+use airhound::ble_health::{Attempt, Retune};
 use airhound::{
     defaults,
     filter::{self, BleAddressType, BleScanInput, FilterConfig, WiFiScanInput},
@@ -62,6 +63,59 @@ pub struct BleHealth {
     pub reason: Option<BleReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ingress: Option<BleIngress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retune: Option<Retune>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hci_status: Option<std::num::NonZeroU8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<Attempt>,
+}
+
+impl BleHealth {
+    fn parse(value: &Value) -> io::Result<Self> {
+        let health: Self = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+        if health.retune.is_some()
+            && (health.state != BleState::Failed
+                || health.reason != Some(BleReason::ScanStartFailed))
+        {
+            return Err(invalid());
+        }
+        if health.hci_status.is_some()
+            && !matches!(
+                health.retune,
+                Some(Retune::DisableFailed | Retune::EnableFailed)
+            )
+        {
+            return Err(invalid());
+        }
+        if let Some((_, previous, requested)) = health.attempt {
+            if matches!(health.retune, None | Some(Retune::AckClosed))
+                || previous == requested
+                || [previous, requested]
+                    .into_iter()
+                    .flatten()
+                    .any(|ch| !(37..=39).contains(&ch))
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(health)
+    }
+
+    pub fn failure_reason(&self) -> &'static str {
+        match self.retune {
+            Some(Retune::DisableFailed) => "firmware_ble_retune_disable_failed",
+            Some(Retune::DisableTimeout) => "firmware_ble_retune_disable_timeout",
+            Some(Retune::SelectorMismatch) => "firmware_ble_retune_selector_mismatch",
+            Some(Retune::EnableFailed) => "firmware_ble_retune_enable_failed",
+            Some(Retune::EnableTimeout) => "firmware_ble_retune_enable_timeout",
+            Some(Retune::AckClosed) => "firmware_ble_retune_ack_closed",
+            None => self
+                .reason
+                .as_ref()
+                .map_or("firmware_ble_failed", BleReason::health_reason),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -329,10 +383,7 @@ pub fn parse(line: &[u8]) -> io::Result<Option<Record>> {
                 version: text(&value, "version", 64)?.into(),
                 uptime: uint(&value, "uptime", u32::MAX.into())? as u32,
                 scanning: value["scanning"].as_bool().ok_or_else(invalid)?,
-                ble: value
-                    .get("ble")
-                    .map(|ble| serde_json::from_value(ble.clone()).map_err(|_| invalid()))
-                    .transpose()?,
+                ble: value.get("ble").map(BleHealth::parse).transpose()?,
             }
         }
         Some("stream_stats") => {
@@ -398,6 +449,41 @@ mod tests {
         }
         status["ble"] = json!({"state":"unknown"});
         assert!(parse(status.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn retune_status_is_bounded_and_contextual() {
+        let mut value = json!({"state":"failed","reason":"scan_start_failed","retune":"disable_failed","attempt":[2,38,39],"hci_status":12});
+        let health = BleHealth::parse(&value).unwrap();
+        assert_eq!(serde_json::to_value(health).unwrap(), value);
+        for (key, bad) in [
+            ("state", json!("running")),
+            ("reason", json!("ingress_memory")),
+            ("hci_status", json!(0)),
+            ("hci_status", json!(256)),
+            ("attempt", json!([0, 38, 39])),
+            ("attempt", json!([1, 37, 37])),
+            ("attempt", json!([1, 36, 37])),
+            ("retune", json!("enable_timeout")),
+            ("retune", json!("other")),
+        ] {
+            let mut invalid = value.clone();
+            invalid[key] = bad;
+            assert!(BleHealth::parse(&invalid).is_err());
+        }
+        value.as_object_mut().unwrap().remove("hci_status");
+        for stage in Retune::ALL {
+            value["retune"] = json!(stage);
+            if stage == Retune::AckClosed {
+                assert!(BleHealth::parse(&value).is_err());
+                value.as_object_mut().unwrap().remove("attempt");
+            }
+            let health = BleHealth::parse(&value).unwrap();
+            assert_eq!(
+                health.failure_reason(),
+                format!("firmware_ble_retune_{}", value["retune"].as_str().unwrap())
+            );
+        }
     }
 
     #[test]

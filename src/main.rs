@@ -68,10 +68,7 @@ static BLE_HEALTH: airhound::ble_health::Latch = airhound::ble_health::Latch::ne
 
 fn report_ble_failure(failure: airhound::ble_health::Failure) {
     BLE_HEALTH.fail(failure);
-    publish_health_record(
-        airhound::health_output::Record::Status,
-        (Instant::now().as_millis() / 1000) as u32,
-    );
+    publish_health_record(airhound::health_output::Record::Status);
 }
 
 #[cfg(feature = "m5stickc")]
@@ -106,7 +103,7 @@ fn ble_health() -> airhound::ble_health::BleHealth {
     };
     #[cfg(not(feature = "m5stickc"))]
     let ingress = None;
-    airhound::ble_health::BleHealth::from_code(BLE_HEALTH.code(), ingress)
+    BLE_HEALTH.snapshot(ingress)
 }
 
 // ── BLE GATT server definition ──────────────────────────────────────
@@ -683,12 +680,16 @@ async fn main(spawner: embassy_executor::Spawner) {
                 airhound::ble_scan_control::retain_scan_session(session).await;
                 #[cfg(feature = "m5stickc")]
                 {
-                    ble_runtime::run(rx.into_async(), |cmd| stack.command(cmd)).await;
+                    let (stage, status, attempt) =
+                        ble_runtime::run(rx.into_async(), |cmd| stack.command(cmd)).await;
                     drop(session);
-                    report_ble_failure(
-                        ingress_failure().unwrap_or(airhound::ble_health::Failure::ScanStartFailed),
-                    );
-                    log::error!("BLE retune failed; ingestion stopped, radio state unknown");
+                    if let Some(failure) = ingress_failure() {
+                        report_ble_failure(failure);
+                    } else {
+                        BLE_HEALTH.fail_retune(stage, status, attempt);
+                        publish_health_record(airhound::health_output::Record::Status);
+                    }
+                    log::error!("BLE control stopped: {:?}, status {:?}", stage, status);
                     ble_terminal.signal(());
                 }
             },
@@ -1327,8 +1328,6 @@ async fn status_task() {
     loop {
         Timer::after(Duration::from_secs(30)).await;
 
-        let uptime_secs = (Instant::now().as_millis() / 1000) as u32;
-
         #[cfg(feature = "m5stickc")]
         log::info!(
             "Serial output stats: log_drops={} format_errors={} write_errors={}",
@@ -1396,25 +1395,26 @@ async fn status_task() {
         }
 
         #[cfg(feature = "m5stickc")]
-        airhound::health_output::publish_pair(|record| publish_health_record(record, uptime_secs))
-            .await;
+        airhound::health_output::publish_pair(publish_health_record).await;
         #[cfg(not(feature = "m5stickc"))]
         {
-            publish_health_record(airhound::health_output::Record::Status, uptime_secs);
-            publish_health_record(airhound::health_output::Record::StreamStats, uptime_secs);
+            publish_health_record(airhound::health_output::Record::Status);
+            publish_health_record(airhound::health_output::Record::StreamStats);
         }
     }
 }
 
 /// Serialize and try-enqueue one health record synchronously. The caller may
 /// yield between records, but never retains MsgBuffer across that yield.
-fn publish_health_record(record: airhound::health_output::Record, uptime_secs: u32) {
+fn publish_health_record(record: airhound::health_output::Record) {
     use airhound::health_output::Record;
     let msg = match record {
         Record::Status => DeviceMessage::Status {
             ble: Some(ble_health()),
             scanning: SCANNING.load(Ordering::Relaxed),
-            uptime: uptime_secs,
+            // Sample after periodic diagnostic yields so a terminal status
+            // emitted meanwhile cannot make this record look like a reboot.
+            uptime: (Instant::now().as_millis() / 1000) as u32,
             heap_free: memory::internal_free() as u32,
             ble_clients: BLE_CLIENTS.load(Ordering::Relaxed),
             board: board::BOARD_NAME,

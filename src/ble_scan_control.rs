@@ -1,5 +1,6 @@
 //! Continuous legacy BLE reporting without resetting the scan session.
 
+use crate::ble_health::Retune;
 use bt_hci::cmd::le::LeSetScanEnable;
 use core::future::Future;
 
@@ -35,19 +36,25 @@ pub fn configure_channel(channel: Option<u8>, select: impl FnOnce(u32) -> u32) -
 pub async fn retune<E, F: Future<Output = Result<(), E>>>(
     channel: Option<u8>,
     setting: &core::sync::atomic::AtomicU8,
+    timeout: &core::cell::Cell<Retune>,
     select: impl FnOnce(u32) -> u32,
     mut command: impl FnMut(LeSetScanEnable) -> F,
-) -> bool {
+) -> Result<(), (Retune, Option<E>)> {
     use core::sync::atomic::Ordering;
     setting.store(0, Ordering::Relaxed);
-    if command(LeSetScanEnable::new(false, false)).await.is_err()
-        || !configure_channel(channel, select)
-        || command(LeSetScanEnable::new(true, false)).await.is_err()
-    {
-        return false;
+    timeout.set(Retune::DisableTimeout);
+    command(LeSetScanEnable::new(false, false))
+        .await
+        .map_err(|e| (Retune::DisableFailed, Some(e)))?;
+    if !configure_channel(channel, select) {
+        return Err((Retune::SelectorMismatch, None));
     }
+    timeout.set(Retune::EnableTimeout);
+    command(LeSetScanEnable::new(true, false))
+        .await
+        .map_err(|e| (Retune::EnableFailed, Some(e)))?;
     setting.store(channel.unwrap_or(0), Ordering::Relaxed);
-    true
+    Ok(())
 }
 
 /// Which awaited operation prevented capture readiness.
@@ -130,9 +137,11 @@ mod tests {
         for fail_at in 0..=3 {
             let step = Cell::new(0);
             let tag = AtomicU8::new(37);
+            let timeout = Cell::new(Retune::DisableTimeout);
             let operation = retune(
                 Some(39),
                 &tag,
+                &timeout,
                 |mode| {
                     assert_eq!(step.replace(2), 1);
                     assert_eq!(mode, 3);
@@ -155,13 +164,52 @@ mod tests {
             );
             assert_eq!(
                 pin!(operation).poll(&mut Context::from_waker(Waker::noop())),
-                Poll::Ready(fail_at == 0)
+                Poll::Ready(match fail_at {
+                    0 => Ok(()),
+                    1 => Err((Retune::DisableFailed, Some(()))),
+                    2 => Err((Retune::SelectorMismatch, None)),
+                    _ => Err((Retune::EnableFailed, Some(()))),
+                })
             );
             assert_eq!(step.get(), if fail_at == 0 { 3 } else { fail_at });
             assert_eq!(
                 tag.load(Ordering::Relaxed),
                 if fail_at == 0 { 39 } else { 0 }
             );
+        }
+    }
+
+    #[test]
+    fn cancellation_identifies_pending_command_and_keeps_channel_unknown() {
+        use core::sync::atomic::{AtomicU8, Ordering};
+        for (pending, expected) in [(1, Retune::DisableTimeout), (2, Retune::EnableTimeout)] {
+            let calls = Cell::new(0);
+            let tag = AtomicU8::new(38);
+            let timeout = Cell::new(Retune::AckClosed);
+            {
+                let op = retune(
+                    Some(39),
+                    &tag,
+                    &timeout,
+                    |mode| mode,
+                    |_| {
+                        calls.set(calls.get() + 1);
+                        poll_fn(|_| {
+                            if calls.get() == pending {
+                                Poll::Pending
+                            } else {
+                                Poll::Ready(Ok::<_, ()>(()))
+                            }
+                        })
+                    },
+                );
+                assert!(pin!(op)
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending());
+            }
+            assert_eq!(calls.get(), pending);
+            assert_eq!(timeout.get(), expected);
+            assert_eq!(tag.load(Ordering::Relaxed), 0);
         }
     }
 
