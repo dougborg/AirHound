@@ -144,7 +144,12 @@ def verify_lifecycle(before, paused, resumed, expected):
                 raise ValueError("cursor changed without records")
         elif first <= previous["next_after"]:
             raise ValueError("overlapping phase cursors")
-    if paused["observations"]:
+    # Legacy sightings are not GPS-enriched observations, but still violate
+    # a settled pause. Unassociated producer evidence can continue to arrive.
+    if paused["observations"] or any(
+        stats["kinds"].get(kind) for stats in paused["sources"].values()
+        for kind in ("wifi", "ble", "drone")
+    ):
         raise ValueError("observations continued while paused")
 
     for phase, summary in (("before", before), ("resumed", resumed)):

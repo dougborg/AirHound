@@ -47,7 +47,9 @@ retrying. Never splice runs.
 A pass means the supplied snapshots show observations for every required kind
 before and after the measured pause, none during that interval, and fresh GPSD
 attribution (up to five seconds old). Each source can acquire its first fix
-during the first phase. The operator confirms the actual Resume gesture,
+during the first phase. Legacy wifi, ble and drone sightings also fail the
+pause check. Status updates and unassociated device evidence can continue.
+The operator confirms the actual Resume gesture,
 resource release, unchanged setup, and reopening and browsing the saved run.
 Candidate counts alone cannot establish readiness. M5 Wi-Fi reports channel
 in `ch`. The M5 BLE advertising report has no receive channel.
