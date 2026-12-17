@@ -170,7 +170,7 @@ impl Writer {
             let record = record.encode()?;
             let size = record.payload.len();
             self.queued_bytes
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                     (used + size <= QUEUE_BYTES).then_some(used + size)
                 })
                 .map_err(|_| {
