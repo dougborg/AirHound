@@ -36,20 +36,20 @@ pub fn configure_channel(channel: Option<u8>, select: impl FnOnce(u32) -> u32) -
 pub async fn retune<E, F: Future<Output = Result<(), E>>>(
     channel: Option<u8>,
     setting: &core::sync::atomic::AtomicU8,
-    timeout: &core::cell::Cell<Retune>,
+    pending_stage: &core::cell::Cell<Retune>,
     select: impl FnOnce(u32) -> u32,
     mut command: impl FnMut(LeSetScanEnable) -> F,
 ) -> Result<(), (Retune, Option<E>)> {
     use core::sync::atomic::Ordering;
     setting.store(0, Ordering::Relaxed);
-    timeout.set(Retune::DisableTimeout);
+    pending_stage.set(Retune::DisableTimeout);
     command(LeSetScanEnable::new(false, false))
         .await
         .map_err(|e| (Retune::DisableFailed, Some(e)))?;
     if !configure_channel(channel, select) {
         return Err((Retune::SelectorMismatch, None));
     }
-    timeout.set(Retune::EnableTimeout);
+    pending_stage.set(Retune::EnableTimeout);
     command(LeSetScanEnable::new(true, false))
         .await
         .map_err(|e| (Retune::EnableFailed, Some(e)))?;
@@ -137,11 +137,11 @@ mod tests {
         for fail_at in 0..=3 {
             let step = Cell::new(0);
             let tag = AtomicU8::new(37);
-            let timeout = Cell::new(Retune::DisableTimeout);
+            let pending_stage = Cell::new(Retune::DisableTimeout);
             let operation = retune(
                 Some(39),
                 &tag,
-                &timeout,
+                &pending_stage,
                 |mode| {
                     assert_eq!(step.replace(2), 1);
                     assert_eq!(mode, 3);
@@ -185,12 +185,12 @@ mod tests {
         for (pending, expected) in [(1, Retune::DisableTimeout), (2, Retune::EnableTimeout)] {
             let calls = Cell::new(0);
             let tag = AtomicU8::new(38);
-            let timeout = Cell::new(Retune::AckClosed);
+            let pending_stage = Cell::new(Retune::AckClosed);
             {
                 let op = retune(
                     Some(39),
                     &tag,
-                    &timeout,
+                    &pending_stage,
                     |mode| mode,
                     |_| {
                         calls.set(calls.get() + 1);
@@ -208,7 +208,7 @@ mod tests {
                     .is_pending());
             }
             assert_eq!(calls.get(), pending);
-            assert_eq!(timeout.get(), expected);
+            assert_eq!(pending_stage.get(), expected);
             assert_eq!(tag.load(Ordering::Relaxed), 0);
         }
     }
