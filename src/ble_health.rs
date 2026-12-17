@@ -39,9 +39,36 @@ impl Failure {
         }
     }
 }
+/// Optional detail under the legacy scan_start_failed reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum Retune {
+    DisableFailed = 1,
+    DisableTimeout,
+    SelectorMismatch,
+    EnableFailed,
+    EnableTimeout,
+    AckClosed,
+}
+
+impl Retune {
+    pub const ALL: [Self; 6] = [
+        Self::DisableFailed,
+        Self::DisableTimeout,
+        Self::SelectorMismatch,
+        Self::EnableFailed,
+        Self::EnableTimeout,
+        Self::AckClosed,
+    ];
+}
+
 /// First failure is sticky until a new boot creates a new latch. Late startup
 /// completion and sibling failures cannot erase its cause.
-pub struct Latch(core::sync::atomic::AtomicU8);
+pub struct Latch {
+    state: core::sync::atomic::AtomicU32,
+    ordinal: core::sync::atomic::AtomicU32,
+}
 impl Default for Latch {
     fn default() -> Self {
         Self::new()
@@ -49,27 +76,91 @@ impl Default for Latch {
 }
 impl Latch {
     pub const fn new() -> Self {
-        Self(core::sync::atomic::AtomicU8::new(0))
+        Self {
+            state: core::sync::atomic::AtomicU32::new(0),
+            ordinal: core::sync::atomic::AtomicU32::new(0),
+        }
     }
     pub fn running(&self) {
         use core::sync::atomic::Ordering;
         let _ = self
-            .0
+            .state
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire);
     }
     pub fn fail(&self, failure: Failure) {
+        self.latch(failure.code().into());
+    }
+    // Publish the reason, stage and optional controller status atomically.
+    pub fn fail_retune(
+        &self,
+        stage: Retune,
+        status: Option<core::num::NonZeroU8>,
+        attempt: Option<Attempt>,
+    ) {
+        use core::sync::atomic::Ordering;
+        let attempt = attempt.filter(|(_, previous, requested)| {
+            stage != Retune::AckClosed
+                && previous != requested
+                && [*previous, *requested]
+                    .into_iter()
+                    .flatten()
+                    .all(|c| (37..=39).contains(&c))
+        });
+        let status =
+            status.filter(|_| matches!(stage, Retune::DisableFailed | Retune::EnableFailed));
+        // A nonzero ordinal reserves the single retune failure slot. The
+        // release on state publishes it only if this was the first fault.
+        let channels = if let Some((n, previous, requested)) = attempt {
+            if self
+                .ordinal
+                .compare_exchange(0, n.get(), Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+            {
+                return;
+            }
+            let mode = |ch: Option<u8>| ch.map_or(0, |c| c - 36);
+            0x80 | mode(previous) << 2 | mode(requested)
+        } else {
+            0
+        };
+        let status = status.map_or(0, core::num::NonZeroU8::get);
+        self.latch(u32::from_le_bytes([
+            Failure::ScanStartFailed.code(),
+            stage as u8,
+            status,
+            channels,
+        ]));
+    }
+    fn latch(&self, code: u32) {
         use core::sync::atomic::Ordering;
         // Keep compatibility with the pinned Rust 1.90 ESP toolchain, which
         // predates the try_update replacement used by newer host toolchains.
         #[allow(deprecated)]
         let _ = self
-            .0
+            .state
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-                (state < 2).then_some(failure.code())
+                (state < 2).then_some(code)
             });
     }
     pub fn code(&self) -> u8 {
-        self.0.load(core::sync::atomic::Ordering::Acquire)
+        self.state.load(core::sync::atomic::Ordering::Acquire) as u8
+    }
+    pub fn snapshot(&self, ingress: Option<Ingress>) -> BleHealth {
+        let [code, stage, status, channels] = self
+            .state
+            .load(core::sync::atomic::Ordering::Acquire)
+            .to_le_bytes();
+        let mut health = BleHealth::from_code(code, ingress);
+        health.retune = Retune::ALL.into_iter().find(|v| *v as u8 == stage);
+        if channels != 0 {
+            let channel = |mode: u8| (mode != 0).then_some(mode + 36);
+            health.attempt = core::num::NonZeroU32::new(
+                self.ordinal.load(core::sync::atomic::Ordering::Relaxed),
+            )
+            .map(|n| (n, channel((channels >> 2) & 3), channel(channels & 3)));
+        }
+        health.hci_status = core::num::NonZeroU8::new(status);
+        health
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -84,11 +175,21 @@ pub struct Ingress {
     pub high_bytes: u32,
     pub high_packets: u32,
 }
+/// One-based retune number, previous setting and requested setting. None
+/// denotes automatic mode. Compact tuple keeps the maximum frame under 512 B.
+pub type Attempt = (core::num::NonZeroU32, Option<u8>, Option<u8>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct BleHealth {
     pub state: State,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Failure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retune: Option<Retune>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<Attempt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hci_status: Option<core::num::NonZeroU8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ingress: Option<Ingress>,
 }
@@ -104,6 +205,9 @@ impl BleHealth {
                 State::Initializing
             },
             reason,
+            retune: None,
+            hci_status: None,
+            attempt: None,
             ingress,
         }
     }
@@ -273,35 +377,72 @@ mod tests {
         assert_eq!(fresh.code(), 1);
     }
     #[test]
+    fn retune_details_are_sticky_and_never_invent_channels_or_status() {
+        let n = core::num::NonZeroU32::MAX;
+        let status = core::num::NonZeroU8::new(12);
+        for previous in [None, Some(0), Some(38), Some(39), Some(255)] {
+            let latch = Latch::new();
+            let attempt = Some((n, previous, Some(39)));
+            latch.fail_retune(Retune::EnableTimeout, status, attempt);
+            latch.fail_retune(Retune::DisableFailed, status, Some((n, Some(37), None)));
+            let health = latch.snapshot(None);
+            assert_eq!(health.retune, Some(Retune::EnableTimeout));
+            assert_eq!(health.hci_status, None);
+            assert_eq!(
+                health.attempt,
+                if matches!(previous, None | Some(38)) {
+                    attempt
+                } else {
+                    None
+                }
+            );
+        }
+        let latch = Latch::new();
+        latch.fail(Failure::IngressMalformed);
+        latch.fail_retune(Retune::DisableFailed, status, Some((n, Some(39), None)));
+        assert_eq!(
+            latch.snapshot(None),
+            BleHealth::from_code(Failure::IngressMalformed.code(), None)
+        );
+    }
+
+    #[test]
     fn maximum_health_fits_existing_status_frame() {
         let max = u32::MAX;
+        let latch = Latch::new();
+        latch.running();
+        latch.fail_retune(
+            Retune::DisableFailed,
+            core::num::NonZeroU8::new(255),
+            Some((core::num::NonZeroU32::MAX, None, Some(39))),
+        );
+        latch.fail(Failure::InitializationFailed);
         let msg = crate::protocol::DeviceMessage::Status {
-            scanning: true,
+            scanning: false,
             uptime: max,
             heap_free: max,
             ble_clients: u8::MAX,
             board: "m5stickc_plus2",
             version: crate::protocol::VERSION,
-            ble: Some(BleHealth::from_code(
-                Failure::IngressReaderBufferTooSmall.code(),
-                Some(Ingress {
-                    reserved_bytes: max,
-                    queued_bytes: max,
-                    queued_packets: max,
-                    rejected_packets: max,
-                    rejected_reports: max,
-                    rejected_bytes: max,
-                    high_bytes: max,
-                    high_packets: max,
-                }),
-            )),
+            ble: Some(latch.snapshot(Some(Ingress {
+                reserved_bytes: max,
+                queued_bytes: max,
+                queued_packets: max,
+                rejected_packets: max,
+                rejected_reports: max,
+                rejected_bytes: max,
+                high_bytes: max,
+                high_packets: max,
+            }))),
         };
         let mut bytes = [0; crate::protocol::MAX_MSG_LEN];
         let length =
             crate::comm::serialize_message(&msg, &mut bytes).expect("bounded health fits frame");
-        assert!(core::str::from_utf8(&bytes[..length])
-            .unwrap()
-            .contains("\"scanning\":true"));
+        let text = core::str::from_utf8(&bytes[..length]).unwrap();
+        assert!(text.contains(r#""retune":"disable_failed""#));
+        assert!(text.contains(r#""attempt":[4294967295,null,39]"#));
+        assert!(text.contains(r#""hci_status":255"#));
+        assert!(text.contains(r#""scanning":false"#));
     }
     #[test]
     fn failure_codes_are_typed_and_independent_of_wifi() {

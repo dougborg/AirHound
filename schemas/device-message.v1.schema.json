@@ -556,6 +556,145 @@
                   "maximum": 4294967295
                 }
               }
+            },
+            "retune": {
+              "description": "Terminal runtime scan control failure. The legacy reason is retained for older hosts.",
+              "enum": [
+                "disable_failed",
+                "disable_timeout",
+                "selector_mismatch",
+                "enable_failed",
+                "enable_timeout",
+                "ack_closed"
+              ]
+            },
+            "hci_status": {
+              "description": "Nonzero HCI error status returned for the failed scan command.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 255
+            },
+            "attempt": {
+              "description": "One-based retune number since boot (saturating), previous setting and requested setting. Null means automatic mode. These settings do not identify a measured channel.",
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                },
+                {
+                  "enum": [
+                    null,
+                    37,
+                    38,
+                    39
+                  ]
+                },
+                {
+                  "enum": [
+                    null,
+                    37,
+                    38,
+                    39
+                  ]
+                }
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "prefixItems": [
+                      true,
+                      {
+                        "const": null
+                      },
+                      {
+                        "const": null
+                      }
+                    ]
+                  },
+                  {
+                    "prefixItems": [
+                      true,
+                      {
+                        "const": 37
+                      },
+                      {
+                        "const": 37
+                      }
+                    ]
+                  },
+                  {
+                    "prefixItems": [
+                      true,
+                      {
+                        "const": 38
+                      },
+                      {
+                        "const": 38
+                      }
+                    ]
+                  },
+                  {
+                    "prefixItems": [
+                      true,
+                      {
+                        "const": 39
+                      },
+                      {
+                        "const": 39
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "dependentSchemas": {
+            "retune": {
+              "required": [
+                "state",
+                "reason"
+              ],
+              "properties": {
+                "state": {
+                  "const": "failed"
+                },
+                "reason": {
+                  "const": "scan_start_failed"
+                }
+              }
+            },
+            "hci_status": {
+              "required": [
+                "retune"
+              ],
+              "properties": {
+                "retune": {
+                  "enum": [
+                    "disable_failed",
+                    "enable_failed"
+                  ]
+                }
+              }
+            },
+            "attempt": {
+              "required": [
+                "retune"
+              ],
+              "properties": {
+                "retune": {
+                  "enum": [
+                    "disable_failed",
+                    "disable_timeout",
+                    "selector_mismatch",
+                    "enable_failed",
+                    "enable_timeout"
+                  ]
+                }
+              }
             }
           }
         }
