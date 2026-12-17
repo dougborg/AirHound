@@ -37,6 +37,14 @@ post-connection errors remain terminal. This read-only probe never starts
 capture, removes a socket or stops a service. It proves control-plane readiness,
 not receiver permission or RF readiness.
 
+CLI `client --socket PATH status` and MCP `backend_status` report the session
+schema understood by the backend. With `session_capability_scope` set to
+`session_schema`, `session_sources` lists recognized source kinds and
+`airhound_serial_ble_scan_modes` lists valid [serial BLE modes](airhound-serial-source.md#optional-m5-ble-scan-plan).
+Platform support, attached firmware, permissions and RF readiness remain
+unverified. Older services may return a partial source list and omit the mode
+list. Use session validation to check a particular plan.
+
 The client sends config JSON, not a server pathname. Paths inside that config
 resolve relative to the **backend's working directory**, just like existing
 hostd session configuration. Prefer absolute source/helper paths. Syntax/size
