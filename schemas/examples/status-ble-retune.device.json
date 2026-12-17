@@ -10,7 +10,11 @@
     "state": "failed",
     "reason": "scan_start_failed",
     "retune": "enable_failed",
-    "attempt": [7, 38, 39],
+    "attempt": [
+      7,
+      38,
+      39
+    ],
     "hci_status": 12
   }
 }
