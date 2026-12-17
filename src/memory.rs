@@ -117,3 +117,21 @@ pub fn external_free() -> usize {
         0
     }
 }
+
+/// Only the command task owns this table. The radio callbacks continue to
+/// consult the separate internal MAC index, never external memory.
+#[cfg(feature = "m5stickc")]
+pub fn allocate_watchlist() -> &'static mut crate::Watchlist<32> {
+    let layout = core::alloc::Layout::new::<crate::Watchlist<32>>();
+    // SAFETY: init registered the exclusive PSRAM region before task spawn.
+    // The returned aligned block is initialized once and retained for the
+    // lifetime of the command task.
+    unsafe {
+        let ptr = EXTERNAL
+            .alloc_caps(esp_alloc::MemoryCapability::External.into(), layout)
+            .cast::<crate::Watchlist<32>>();
+        assert!(!ptr.is_null(), "PSRAM watchlist allocation failed");
+        ptr.write(crate::Watchlist::new());
+        &mut *ptr
+    }
+}

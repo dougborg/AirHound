@@ -353,7 +353,7 @@ jobs:
         run: |
           export PATH="/home/esp/.cargo/bin:$PATH"
           . /home/esp/export-esp.sh
-          python3 scripts/check-firmware-memory.py target/xtensa-esp32-none-elf/release/airhound
+          python3 scripts/check-firmware-memory.py target/xtensa-esp32-none-elf/release/airhound --minimum-bytes 8192
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: env.RUN_CHECKS == 'true'
@@ -371,9 +371,7 @@ jobs:
           . /home/esp/export-esp.sh
           for diagnostic in m5-retained-progress m5-retained-progress-selftest m5-ble-ch37 m5-retained-progress,m5-ble-ch37; do
             cargo build --locked --no-default-features --features "m5stickc,$diagnostic" --release --target xtensa-esp32-none-elf -Z build-std=core,alloc
-            minimum=7168
-            case "$diagnostic" in *m5-ble-ch*) minimum=8192 ;; esac
-            python3 scripts/check-firmware-memory.py target/xtensa-esp32-none-elf/release/airhound --minimum-bytes "$minimum"
+            python3 scripts/check-firmware-memory.py target/xtensa-esp32-none-elf/release/airhound --minimum-bytes 8192
           done
 
   build-std:

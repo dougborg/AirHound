@@ -378,6 +378,7 @@ fn convert_properties(props: &btleplug::api::PeripheralProperties) -> BleEvent {
     let raw_ad = heapless::Vec::new();
 
     BleEvent {
+        configured_scan_channel: None,
         mac,
         name,
         rssi,

@@ -112,6 +112,10 @@ pub enum Source {
     AirhoundSerial {
         port: String,
         baud: u32,
+        /// Absence leaves legacy serial attachments listen-only. Automatic is
+        /// an explicit request to restore device-managed BLE scanning.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ble_scan: Option<BleScan>,
     },
     FlipperMarauder {
         port: String,
@@ -179,6 +183,79 @@ impl RayhunterAdb {
 pub enum MarauderFormat {
     Pcap,
     Serial,
+}
+
+/// Requested primary advertising channel policy, never packet metadata.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BleScan {
+    Automatic {},
+    Fixed { channel: u8 },
+    Rotating { channels: Vec<u8>, dwell_ms: u16 },
+    Coordinated {},
+}
+
+impl BleScan {
+    /// The serial protocol accepts only concrete plans. Resolve coordination
+    /// before creating any receiver tasks.
+    pub fn plan(&self) -> io::Result<airhound::ble_plan::Plan> {
+        use airhound::ble_plan::Plan;
+        match self {
+            Self::Automatic {} => Ok(Plan::Automatic),
+            Self::Fixed {
+                channel: channel @ 37..=39,
+            } => Ok(Plan::Fixed(*channel)),
+            Self::Fixed { .. } => Err(invalid("BLE primary channel must be 37..=39")),
+            Self::Rotating { channels, dwell_ms } => Plan::rotation(channels, *dwell_ms)
+                .ok_or_else(|| invalid("BLE rotation requires 2 or 3 unique primary channels (37..=39) and 250..=60000 ms dwell")),
+            Self::Coordinated {} => Err(invalid("unresolved coordinated BLE scan")),
+        }
+    }
+}
+
+/// Explicit serial fixed and rotating plans reserve their requested channels.
+/// After Sniffle placement, split the remaining channels in ascending order
+/// round-robin across coordinated receivers in session order. A singleton is
+/// fixed, otherwise rotate every second. Device-managed channels are unknown.
+fn coordinate_ble(receivers: &mut [ReceiverConfig], load: [usize; 3]) -> io::Result<()> {
+    let coordinated: Vec<_> = receivers
+        .iter_mut()
+        .filter_map(|receiver| match &mut receiver.source {
+            Source::AirhoundSerial {
+                ble_scan: Some(scan @ BleScan::Coordinated {}),
+                ..
+            } => Some(scan),
+            _ => None,
+        })
+        .collect();
+    let count = coordinated.len();
+    let available: Vec<_> = (37u8..=39)
+        .filter(|c| load[usize::from(*c - 37)] == 0)
+        .collect();
+    if count > available.len() {
+        return Err(invalid(
+            "not enough unassigned BLE primary channels for coordinated receivers",
+        ));
+    }
+    for (index, scan) in coordinated.into_iter().enumerate() {
+        let channels: Vec<_> = available
+            .iter()
+            .skip(index)
+            .step_by(count)
+            .copied()
+            .collect();
+        *scan = if channels.len() == 1 {
+            BleScan::Fixed {
+                channel: channels[0],
+            }
+        } else {
+            BleScan::Rotating {
+                channels,
+                dwell_ms: 1000,
+            }
+        };
+    }
+    Ok(())
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -290,15 +367,34 @@ impl SessionConfig {
         let mut default_external = false;
         let mut channel_load = [0usize; 3];
         for receiver in &self.receivers {
-            if let Source::Sniffle {
-                channel: Some(channel),
-                ..
-            } = &receiver.source
-            {
-                if !(37..=39).contains(channel) {
-                    return Err(invalid("Sniffle primary channel must be 37..=39"));
+            let pins: &[u8] = match &receiver.source {
+                Source::Sniffle {
+                    channel: Some(channel),
+                    ..
+                } => {
+                    if !(37..=39).contains(channel) {
+                        return Err(invalid("Sniffle primary channel must be 37..=39"));
+                    }
+                    std::slice::from_ref(channel)
                 }
-                channel_load[usize::from(*channel - 37)] += 1;
+                Source::AirhoundSerial {
+                    ble_scan: Some(scan),
+                    ..
+                } => match scan {
+                    BleScan::Coordinated {} | BleScan::Automatic {} => &[],
+                    BleScan::Fixed { channel } => {
+                        scan.plan()?;
+                        std::slice::from_ref(channel)
+                    }
+                    BleScan::Rotating { channels, .. } => {
+                        scan.plan()?;
+                        channels
+                    }
+                },
+                _ => &[],
+            };
+            for &channel in pins {
+                channel_load[usize::from(channel - 37)] += 1;
             }
         }
         let mut default_ble = false;
@@ -363,7 +459,7 @@ impl SessionConfig {
                         std::fs::canonicalize(&*port).unwrap_or_else(|_| PathBuf::from(&*port));
                     serial_resource(&canonical)
                 }
-                Source::AirhoundSerial { port, baud } => {
+                Source::AirhoundSerial { port, baud, .. } => {
                     if port.is_empty()
                         || port.len() > 1024
                         || ![115200, 460800, 921600].contains(baud)
@@ -472,6 +568,7 @@ impl SessionConfig {
                 "multiple native BLE receivers require explicit distinct adapter IDs",
             ));
         }
+        coordinate_ble(&mut self.receivers, channel_load)?;
         Ok(self)
     }
 }
@@ -507,11 +604,17 @@ impl Source {
             Self::LinuxWifi { .. } => {
                 serde_json::json!({"mode":"externally_configured","channel":null})
             }
-            Self::AirhoundSerial { baud, .. } => serde_json::json!({
-                "mode":"device_managed", "media":["wifi","ble"], "baud":baud,
-                "pause":"host_ingestion_only", "stop":"close_transport_only",
-                "port_open_may_reset_board":true
-            }),
+            Self::AirhoundSerial { baud, ble_scan, .. } => {
+                let mut assignment = serde_json::json!({
+                    "mode":"device_managed", "media":["wifi","ble"], "baud":baud,
+                    "pause":"host_ingestion_only", "stop":"close_transport_only",
+                    "port_open_may_reset_board":true
+                });
+                if let Some(scan) = ble_scan {
+                    assignment["ble_scan"] = serde_json::json!(scan);
+                }
+                assignment
+            }
             Self::FlipperMarauder { .. } => serde_json::json!({
                 "mode":"device_managed", "media":["wifi"], "channel":null,
                 "operation":"passive_beacon", "pause":"requested_stop_with_observed_text",
@@ -794,6 +897,124 @@ mod tests {
         }
     }
 
+    fn m5(port: &str, scan: serde_json::Value) -> Source {
+        serde_json::from_value(
+            json!({"kind":"airhound_serial", "port":port, "baud":460800, "ble_scan":scan}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn coordinated_m5s_partition_free_channels_and_resolve_idempotently() {
+        let auto = |port| m5(port, json!({"mode":"coordinated"}));
+        let scans = |sources| {
+            let resolved = plan(sources).resolve().unwrap();
+            let encoded = serde_json::to_value(&resolved).unwrap();
+            assert_eq!(
+                serde_json::to_value(resolved.clone().resolve().unwrap()).unwrap(),
+                encoded
+            );
+            resolved
+                .receivers
+                .iter()
+                .map(|r| r.source.assignment()["ble_scan"].clone())
+                .collect::<Vec<_>>()
+        };
+        let fixed = |channel: u8| json!({"mode":"fixed","channel":channel});
+        assert_eq!(
+            scans(vec![auto("a")]),
+            [json!({"mode":"rotating","channels":[37,38,39],"dwell_ms":1000})]
+        );
+        assert_eq!(
+            scans(vec![auto("a"), auto("b")]),
+            [
+                json!({"mode":"rotating","channels":[37,39],"dwell_ms":1000}),
+                fixed(38)
+            ]
+        );
+        assert_eq!(
+            scans(vec![auto("a"), auto("b"), auto("c")]),
+            [fixed(37), fixed(38), fixed(39)]
+        );
+        assert_eq!(
+            scans(vec![auto("a"), sniffle("b", Some(38)), m5("c", fixed(37))])[0],
+            fixed(39)
+        );
+        assert_eq!(
+            scans(vec![auto("a"), sniffle("b", None), m5("c", fixed(37))])[0],
+            fixed(39)
+        );
+        assert_eq!(
+            scans(vec![
+                auto("a"),
+                m5(
+                    "b",
+                    json!({"mode":"rotating","channels":[38,39],"dwell_ms":500})
+                )
+            ])[0],
+            fixed(37)
+        );
+        invalid_plan(plan(vec![auto("a"), auto("b"), auto("c"), auto("d")]));
+        invalid_plan(plan(vec![
+            auto("a"),
+            auto("b"),
+            auto("c"),
+            sniffle("pin", Some(38)),
+        ]));
+    }
+
+    #[test]
+    fn explicit_serial_ble_modes_validate_before_opening_receivers() {
+        use airhound::ble_plan::Plan;
+        for request in [
+            json!({"mode":"automatic"}),
+            json!({"mode":"fixed","channel":38}),
+            json!({"mode":"rotating","channels":[39,37],"dwell_ms":250}),
+            json!({"mode":"rotating","channels":[38,37,39],"dwell_ms":60000}),
+        ] {
+            let resolved = plan(vec![m5("a", request.clone())]).resolve().unwrap();
+            let source = &resolved.receivers[0].source;
+            assert_eq!(source.assignment()["ble_scan"], request);
+            let Source::AirhoundSerial {
+                ble_scan: Some(scan),
+                ..
+            } = source
+            else {
+                panic!()
+            };
+            match scan.plan().unwrap() {
+                Plan::Automatic => assert_eq!(request["mode"], "automatic"),
+                Plan::Fixed(channel) => assert_eq!(request["channel"], channel),
+                Plan::Rotating {
+                    channels,
+                    len,
+                    dwell_ms,
+                } => {
+                    assert_eq!(request["channels"], json!(channels[..usize::from(len)]));
+                    assert_eq!(request["dwell_ms"], dwell_ms);
+                }
+            }
+        }
+        for request in [
+            json!({"mode":"fixed","channel":36}),
+            json!({"mode":"fixed","channel":40}),
+            json!({"mode":"rotating","channels":[37],"dwell_ms":500}),
+            json!({"mode":"rotating","channels":[37,37],"dwell_ms":500}),
+            json!({"mode":"rotating","channels":[37,40],"dwell_ms":500}),
+            json!({"mode":"rotating","channels":[37,38],"dwell_ms":249}),
+            json!({"mode":"rotating","channels":[37,38],"dwell_ms":60001}),
+        ] {
+            invalid_plan(plan(vec![m5("a", request)]));
+        }
+        for request in [
+            json!({"mode":"automatic","channel":37}),
+            json!({"mode":"coordinated","channels":[37]}),
+            json!({"mode":"fixed"}),
+        ] {
+            assert!(serde_json::from_value::<BleScan>(request).is_err());
+        }
+    }
+
     #[test]
     fn automatic_channels_account_for_pins_even_when_pins_are_last() {
         let resolved = plan(vec![
@@ -1055,6 +1276,7 @@ mod tests {
         let serial = |port: &str, baud| Source::AirhoundSerial {
             port: port.into(),
             baud,
+            ble_scan: None,
         };
         let resolved = plan(vec![serial("/dev/cu.fixture", 460800)])
             .resolve()
@@ -1063,6 +1285,7 @@ mod tests {
         assert_eq!(assignment["media"], json!(["wifi", "ble"]));
         assert_eq!(assignment["pause"], "host_ingestion_only");
         assert_eq!(assignment["port_open_may_reset_board"], true);
+        assert!(assignment.get("ble_scan").is_none());
         invalid_plan(plan(vec![
             serial("/dev/cu.fixture", 460800),
             serial("/dev/tty.fixture", 460800),

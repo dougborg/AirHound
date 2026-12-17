@@ -6,17 +6,39 @@ use crate::{
     observation::ScanEvent,
     receiver::{Feature, Receiver},
 };
+use airhound::ble_plan::Plan;
 use airhound_hostd::device_stream::{self, Kind, MAX_LINE};
 use serde_json::{json, Value};
-use std::{io, time::Duration};
+use std::{
+    hash::{BuildHasher, RandomState},
+    io,
+    time::Duration,
+};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     sync::mpsc,
 };
 use tokio_serial::SerialPortBuilderExt;
 
+const CAPABILITY: &[u8] = b"INFO - AirHound BLE control v1";
+const CAPABILITY_WAIT: Duration = Duration::from_secs(10);
+const WRITE_WAIT: Duration = Duration::from_secs(1);
+const ACK_WAIT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Capability,
+    Write,
+    Ack,
+}
+
 #[derive(Default)]
 struct Stats {
+    plan: Option<Plan>,
+    pending: Option<Pending>,
+    token: u32,
+    unconfirmed_discarded: u64,
+    incompatible_ble: u64,
     records: u64,
     host_drops: u64,
     malformed: u64,
@@ -31,8 +53,36 @@ struct Stats {
     scanning: Option<bool>,
 }
 impl Stats {
+    fn rearm(
+        &mut self,
+        control: &ScanControl,
+        mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ) -> io::Result<()> {
+        if self.pending == Some(Pending::Ack) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "AirHound reset before BLE plan acknowledgement",
+            ));
+        }
+        if self.uptime.take().is_some() || self.pending.is_none() {
+            self.boot += 1;
+        }
+        self.producer = None;
+        self.ble = None;
+        self.scanning = None;
+        control.clear_producer_identity();
+        // Repeated resets before acknowledgement cannot extend the timeout.
+        if self.pending.is_none() {
+            deadline
+                .as_mut()
+                .reset(tokio::time::Instant::now() + CAPABILITY_WAIT);
+        }
+        self.pending = Some(Pending::Capability);
+        Ok(())
+    }
+
     fn status(&self, state: &str) -> ScanEvent {
-        ScanEvent::FirmwareStatus(json!({
+        let mut status = json!({
             "type":"airhound_serial_status", "schema_version":1, "state":state,
             "records":self.records, "host_dropped_records":self.host_drops,
             "malformed_records":self.malformed,"oversized_lines":self.oversized,
@@ -40,9 +90,43 @@ impl Stats {
             "connection_generation":self.connection,"boot_generation":self.boot,
             "producer_counters":self.producer,"ble":self.ble,"radio_loss":"unknown",
             "pause_scope":"host_ingestion_only", "device_radios_controlled":false
-        }))
+        });
+        if self.plan.is_some() {
+            let disconnected = matches!(state, "reconnecting" | "failed" | "stopped");
+            status["device_radios_controlled"] = json!(!disconnected && self.pending.is_none());
+            status["ble_plan_state"] = json!(match self.pending {
+                None if disconnected => "disconnected",
+                Some(Pending::Capability) => "awaiting_capability",
+                Some(Pending::Write) => "writing",
+                Some(Pending::Ack) => "awaiting_ack",
+                None => "acknowledged",
+            });
+            status["unconfirmed_discarded_records"] = json!(self.unconfirmed_discarded);
+            status["incompatible_ble_records"] = json!(self.incompatible_ble);
+        }
+        ScanEvent::FirmwareStatus(status)
     }
 }
+// Firmware diagnostics and observations use separate queues, so a report
+// from the previous scan plan can arrive after the new acknowledgement.
+fn accepts_ble(plan: Plan, record: &Value) -> bool {
+    let Some(channel) = record.get("configured_scan_channel") else {
+        return plan == Plan::Automatic;
+    };
+    // The serial parser accepts only integer channels 37..=39.
+    let Some(channel) = channel.as_u64() else {
+        return false;
+    };
+    match plan {
+        Plan::Automatic => false,
+        Plan::Fixed(expected) => channel == u64::from(expected),
+        Plan::Rotating { channels, len, .. } => channels
+            .iter()
+            .take(usize::from(len))
+            .any(|&allowed| channel == u64::from(allowed)),
+    }
+}
+
 fn health(control: &ScanControl, phase: Phase, reason: &'static str) {
     control.set_health(Scanner::Wifi, phase, reason);
     control.set_health(Scanner::Ble, phase, reason);
@@ -86,6 +170,7 @@ pub async fn scan(
     baud: u32,
     tx: mpsc::Sender<ScanEvent>,
     control: ScanControl,
+    plan: Option<Plan>,
 ) -> io::Result<()> {
     // Coordinate with every updated AirHound serial source before opening UART.
     // Keep the guard across pause/recovery; the transport closes before release.
@@ -99,14 +184,21 @@ pub async fn scan(
         })
         .map_err(|error| crate::health::ReceiverFailure::SerialTransport.wrap(error))?;
     let mut state = control.subscribe();
-    let mut stats = Stats::default();
+    let mut stats = Stats {
+        plan,
+        pending: plan.map(|_| Pending::Capability),
+        // Correlate responses across reconnects and process restarts. This is
+        // a freshness token, not authentication of the attached device.
+        token: RandomState::new().hash_one(port) as u32,
+        ..Stats::default()
+    };
     let mut failures = 0;
     loop {
         if state.borrow().shutdown || tx.is_closed() {
             break;
         }
         // This explicit source may reset some UART-bridged boards on open.
-        // No bootloader handshake, DTR/RTS manipulation, scan or sound command.
+        // No bootloader handshake, DTR/RTS manipulation or sound command.
         let opened = tokio_serial::new(port, baud).open_native_async();
         let result = match opened {
             Ok(mut serial) => {
@@ -129,7 +221,11 @@ pub async fn scan(
                     controller_address: None,
                     selection: "explicit",
                     availability: "initializing",
-                    scan_configuration: "device_managed",
+                    scan_configuration: if plan.is_some() {
+                        "ble_plan_requested"
+                    } else {
+                        "device_managed"
+                    },
                     extended_advertising: Feature::default(),
                     coded_rx: Feature::default(),
                     controller_phy: None,
@@ -137,6 +233,15 @@ pub async fn scan(
                 });
                 let before = stats.records;
                 let result = consume(&mut serial, port, &tx, &control, &mut stats).await;
+                if stats.pending.is_some() {
+                    if let Err(error) = result {
+                        control.clear_producer_identity();
+                        control.set_receiver_availability("unavailable");
+                        health(&control, Phase::Unavailable, "serial_ble_plan_unconfirmed");
+                        let _ = tx.try_send(stats.status("failed"));
+                        return Err(crate::health::ReceiverFailure::SerialTransport.wrap(error));
+                    }
+                }
                 if stats.records > before {
                     failures = 0;
                 }
@@ -183,14 +288,18 @@ pub async fn scan(
     Ok(())
 }
 
-async fn consume<R: AsyncRead + Unpin>(
+async fn consume<R: AsyncRead + AsyncWrite + Unpin>(
     input: &mut R,
     port: &str,
     tx: &mpsc::Sender<ScanEvent>,
     control: &ScanControl,
     stats: &mut Stats,
 ) -> io::Result<()> {
+    stats.pending = stats.plan.map(|_| Pending::Capability);
     let mut state = control.subscribe();
+    if state.borrow().shutdown || tx.is_closed() {
+        return Ok(());
+    }
     // A reconnect can begin while already paused; watch::changed does not emit
     // the subscription's initial value, so publish that state before reading.
     let enabled = state.borrow().enabled;
@@ -210,22 +319,38 @@ async fn consume<R: AsyncRead + Unpin>(
     control.set_receiver_availability(if enabled { "initializing" } else { "paused" });
     let mut line = Vec::with_capacity(MAX_LINE);
     let mut discard = false;
+    let mut boundary = false;
     let mut bytes = [0u8; 1024];
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let idle = tokio::time::sleep(Duration::from_secs(60));
     tokio::pin!(idle);
+    let deadline = tokio::time::sleep(CAPABILITY_WAIT);
+    tokio::pin!(deadline);
     loop {
         let count = tokio::select! {
+            biased;
             _=tx.closed()=>return Ok(()),
+            _=&mut deadline, if stats.pending.is_some()=>return Err(io::Error::new(
+                io::ErrorKind::TimedOut, if stats.pending == Some(Pending::Capability) {
+                    "AirHound BLE control capability not received"
+                } else {
+                    "AirHound BLE plan acknowledgement not received"
+                }
+            )),
             _=state.changed()=>{
                 let current=*state.borrow_and_update();
                 if current.shutdown{return Ok(());}
-                line.clear();discard=true;
+                // Keep boot banners, status and control framing intact across a
+                // pause while still dropping any observation at the boundary.
+                if stats.plan.is_some() { boundary = true; }
+                else { line.clear(); discard = true; }
                 health(control,if current.enabled{Phase::Initializing}else{Phase::Paused},if current.enabled{"serial_waiting_for_records"}else{"serial_ingestion_paused_device_continues"});
                 if let Some(ble) = &stats.ble { project_ble(control, ble, stats.scanning.unwrap_or(true), current.enabled); }
                 control.set_receiver_availability(if current.enabled{"initializing"}else{"paused"});
-                let _=tx.send(stats.status(if current.enabled{"resuming"}else{"paused"})).await;
+                let update = stats.status(if current.enabled{"resuming"}else{"paused"});
+                if stats.pending.is_some() { let _ = tx.try_send(update); }
+                else { let _ = tx.send(update).await; }
                 continue;
             },
             _=&mut idle=>return Err(crate::health::ReceiverFailure::SerialNoRecords.wrap(io::Error::new(io::ErrorKind::TimedOut,"no AirHound firmware records for 60 seconds; check port, baud and firmware"))),
@@ -251,10 +376,26 @@ async fn consume<R: AsyncRead + Unpin>(
                 }
                 continue;
             }
+            let crossed_boundary = std::mem::take(&mut boundary);
             if discard {
                 discard = false;
                 line.clear();
                 continue;
+            }
+            if let Some(plan) = stats.plan {
+                let raw = line.strip_suffix(b"\r").unwrap_or(&line);
+                if raw.starts_with(b"INFO - AirHound v")
+                    && raw.ends_with(b" starting on m5stickc_plus2")
+                {
+                    stats.rearm(control, deadline.as_mut())?;
+                } else if raw == CAPABILITY && stats.pending == Some(Pending::Capability) {
+                    stats.pending = Some(Pending::Write);
+                } else if stats.pending == Some(Pending::Ack)
+                    && raw == plan.ack(stats.token).as_bytes()
+                {
+                    stats.pending = None;
+                    let _ = tx.try_send(stats.status("ble_plan_acknowledged"));
+                }
             }
             let parsed = device_stream::parse(&line);
             line.clear();
@@ -270,15 +411,11 @@ async fn consume<R: AsyncRead + Unpin>(
                 .reset(tokio::time::Instant::now() + Duration::from_secs(60));
             stats.records += 1;
             let current = *state.borrow();
-            match &record.kind {
-                Kind::Status {
-                    board,
-                    version,
-                    uptime,
-                    scanning,
-                    ble,
-                } => {
-                    if stats.uptime.is_some_and(|old| *uptime < old) {
+            if let Kind::Status { uptime, .. } = &record.kind {
+                if stats.uptime.is_some_and(|old| *uptime < old) {
+                    if stats.plan.is_some() {
+                        stats.rearm(control, deadline.as_mut())?;
+                    } else {
                         stats.boot += 1;
                         stats.producer = None;
                         stats.ble = None;
@@ -296,7 +433,29 @@ async fn consume<R: AsyncRead + Unpin>(
                             );
                         }
                     }
-                    stats.uptime = Some(*uptime);
+                }
+                stats.uptime = Some(*uptime);
+            }
+            if stats.pending.is_some() {
+                stats.unconfirmed_discarded += 1;
+                continue;
+            }
+            if matches!(record.kind, Kind::Ble { .. })
+                && stats
+                    .plan
+                    .is_some_and(|plan| !accepts_ble(plan, &record.value))
+            {
+                stats.incompatible_ble += 1;
+                continue;
+            }
+            match &record.kind {
+                Kind::Status {
+                    board,
+                    version,
+                    scanning,
+                    ble,
+                    ..
+                } => {
                     stats.scanning = Some(*scanning);
                     if let Some(ble) = ble {
                         stats.ble = Some(ble.clone());
@@ -345,7 +504,11 @@ async fn consume<R: AsyncRead + Unpin>(
                         } else {
                             "paused"
                         },
-                        scan_configuration: "device_managed",
+                        scan_configuration: if stats.plan.is_some() {
+                            "ble_plan_requested"
+                        } else {
+                            "device_managed"
+                        },
                         extended_advertising: Feature::default(),
                         coded_rx: Feature::default(),
                         controller_phy: None,
@@ -357,7 +520,7 @@ async fn consume<R: AsyncRead + Unpin>(
             }
             record.connection_generation = stats.connection;
             record.boot_generation = stats.boot;
-            if record.observation() && !current.enabled {
+            if record.observation() && (!current.enabled || crossed_boundary) {
                 stats.paused_discarded += 1;
                 continue;
             }
@@ -377,7 +540,11 @@ async fn consume<R: AsyncRead + Unpin>(
                             Scanner::Ble
                         },
                         Phase::Running,
-                        "serial_observations_received_device_managed",
+                        if stats.plan.is_some() {
+                            "serial_observations_received_ble_plan_acknowledged"
+                        } else {
+                            "serial_observations_received_device_managed"
+                        },
                     );
                 }
                 control.set_receiver_availability("available");
@@ -406,6 +573,31 @@ async fn consume<R: AsyncRead + Unpin>(
                 }
             }
         }
+        if let Some(plan) = stats.plan {
+            if stats.pending.is_some() {
+                health(control, Phase::Initializing, "serial_ble_plan_pending");
+                control.set_receiver_availability("initializing");
+            }
+            if stats.pending == Some(Pending::Write) {
+                // Defer the write until this read is drained. An acknowledgement
+                // buffered alongside the capability cannot confirm a later request.
+                stats.token = stats.token.wrapping_add(1);
+                let command = plan.command(stats.token);
+                let mut shutdown = state.clone();
+                tokio::select! {
+                    biased;
+                    _ = tx.closed() => return Ok(()),
+                    _ = shutdown.wait_for(|s| s.shutdown) => return Ok(()),
+                    result = tokio::time::timeout(WRITE_WAIT, input.write_all(command.as_bytes())) => {
+                        result.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "AirHound BLE plan write timed out"))??;
+                    }
+                }
+                stats.pending = Some(Pending::Ack);
+                deadline
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + ACK_WAIT);
+            }
+        }
     }
 }
 
@@ -414,7 +606,6 @@ async fn consume<R: AsyncRead + Unpin>(
 mod tests {
     use super::*;
     use std::future::Future;
-    use tokio::io::AsyncWriteExt;
     const WIFI:&[u8]=b"{\"type\":\"wifi\",\"mac\":\"02:00:00:00:00:01\",\"ssid\":\"test\",\"rssi\":-40,\"ch\":1,\"frame\":\"beacon\",\"ts\":1}\n";
     fn firmware_status(uptime: u32, ble: Option<Value>) -> Value {
         let mut status = json!({"type":"status","board":"fixture","version":"0.2.0","uptime":uptime,"scanning":true,"heap_free":3000});
@@ -430,7 +621,7 @@ mod tests {
                 .iter()
                 .flat_map(|value| format!("{value}\n").into_bytes())
                 .collect();
-            let mut input = bytes.as_slice();
+            let mut input = tokio::io::join(bytes.as_slice(), tokio::io::sink());
             let (tx, _rx) = mpsc::channel(32);
             let control = ScanControl::new(true);
             let mut stats = Stats::default();
@@ -442,6 +633,258 @@ mod tests {
             (control, stats)
         })
         .await
+    }
+
+    async fn pending<F: std::future::Future>(mut future: std::pin::Pin<&mut F>) {
+        assert!(
+            std::future::poll_fn(|cx| std::task::Poll::Ready(
+                future.as_mut().poll(cx).is_pending()
+            ))
+            .await
+        );
+    }
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_during_open_skips_handshake() {
+        let (_device, mut port) = tokio::io::duplex(64);
+        let (tx, _rx) = mpsc::channel(1);
+        let control = ScanControl::new(true);
+        control.shutdown();
+        let mut stats = Stats {
+            plan: Some(Plan::Fixed(38)),
+            ..Stats::default()
+        };
+        consume(&mut port, "fixture", &tx, &control, &mut stats)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_explicit_plan_and_exact_capability_allow_writing() {
+        for plan in [None, Some(Plan::Fixed(37))] {
+            let (mut device, mut port) = tokio::io::duplex(4096);
+            let (tx, _rx) = mpsc::channel(32);
+            let control = ScanControl::new(true);
+            let mut stats = Stats {
+                plan,
+                ..Stats::default()
+            };
+            let mut reader = Box::pin(consume(&mut port, "fixture", &tx, &control, &mut stats));
+            device
+                .write_all(
+                    b"prefix INFO - AirHound BLE control v1\nINFO - AirHound BLE control v10\n",
+                )
+                .await
+                .unwrap();
+            device.write_all(WIFI).await.unwrap();
+            if plan.is_none() {
+                device
+                    .write_all(b"INFO - AirHound BLE control v1\n")
+                    .await
+                    .unwrap();
+            }
+            pending(reader.as_mut()).await;
+            pending(Box::pin(device.read_u8()).as_mut()).await;
+            if plan.is_some() {
+                tokio::time::advance(CAPABILITY_WAIT).await;
+                let error = reader.await.unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+                assert!(error.to_string().contains("capability"));
+            } else {
+                control.shutdown();
+                reader.await.unwrap();
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_control_write_has_a_deadline() {
+        let (mut device, mut port) = tokio::io::duplex(64);
+        // Fill only the outbound direction so the command cannot progress.
+        port.write_all(&[0; 64]).await.unwrap();
+        device
+            .write_all(b"INFO - AirHound BLE control v1\n")
+            .await
+            .unwrap();
+        let (tx, _rx) = mpsc::channel(32);
+        let control = ScanControl::new(true);
+        let mut stats = Stats {
+            plan: Some(Plan::Automatic),
+            ..Stats::default()
+        };
+        let mut reader = Box::pin(consume(&mut port, "fixture", &tx, &control, &mut stats));
+        pending(reader.as_mut()).await;
+        tokio::time::advance(WRITE_WAIT).await;
+        let error = reader.await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(error.to_string().contains("write timed out"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pending_command_requires_matching_ack_and_never_retries_on_timeout() {
+        let plan = Plan::Fixed(37);
+        let (mut device, mut port) = tokio::io::duplex(4096);
+        let (tx, mut rx) = mpsc::channel(32);
+        let control = ScanControl::new(true);
+        let mut stats = Stats {
+            plan: Some(plan),
+            ..Stats::default()
+        };
+        let mut reader = Box::pin(consume(&mut port, "fixture", &tx, &control, &mut stats));
+        // Even an exact line in the same read predates the host write.
+        device
+            .write_all(format!("INFO - AirHound BLE control v1\n{}\n", plan.ack(1)).as_bytes())
+            .await
+            .unwrap();
+        pending(reader.as_mut()).await;
+        let mut command = vec![0; plan.command(1).len()];
+        device.read_exact(&mut command).await.unwrap();
+        assert_eq!(command, plan.command(1).as_bytes());
+        device
+            .write_all(
+                format!(
+                    "{}\n{}\n{} extra\nINFO - AirHound BLE control v1\n",
+                    plan.ack(2),
+                    Plan::Fixed(38).ack(1),
+                    plan.ack(1)
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        device.write_all(WIFI).await.unwrap();
+        pending(reader.as_mut()).await;
+        pending(Box::pin(device.read_u8()).as_mut()).await;
+        tokio::time::advance(ACK_WAIT).await;
+        let error = reader.await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(error.to_string().contains("acknowledgement"));
+        assert!(!std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|event| matches!(event, ScanEvent::Firmware { .. })));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_ble_must_match_acknowledged_plan_even_after_reboot() {
+        for (plan, expected) in [
+            (Plan::Automatic, vec![None]),
+            (Plan::Fixed(38), vec![Some(38)]),
+            (
+                Plan::rotation(&[37, 39], 1000).unwrap(),
+                vec![Some(37), Some(39)],
+            ),
+        ] {
+            let (mut device, mut port) = tokio::io::duplex(4096);
+            let (tx, mut rx) = mpsc::channel(32);
+            let control = ScanControl::new(true);
+            let mut stats = Stats {
+                plan: Some(plan),
+                ..Stats::default()
+            };
+            let mut reader = Box::pin(consume(&mut port, "fixture", &tx, &control, &mut stats));
+            for token in 1..=2 {
+                device.write_all(b"INFO - AirHound v0.3.0 starting on m5stickc_plus2\nINFO - AirHound BLE control v1\n").await.unwrap();
+                pending(reader.as_mut()).await;
+                device
+                    .write_all(format!("{}\n", plan.ack(token)).as_bytes())
+                    .await
+                    .unwrap();
+                for channel in [None, Some(37), Some(38), Some(39)] {
+                    let mut value = json!({"type":"ble","mac":"02:00:00:00:00:02","name":"fixture","rssi":-40,"mfr":0,"ts":1});
+                    if let Some(channel) = channel {
+                        value["configured_scan_channel"] = json!(channel);
+                    }
+                    device
+                        .write_all(format!("{value}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+                pending(reader.as_mut()).await;
+                let channels = std::iter::from_fn(|| rx.try_recv().ok())
+                    .filter_map(|event| match event {
+                        ScanEvent::Firmware { record, .. } => {
+                            Some(record.value["configured_scan_channel"].as_u64())
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(channels, expected);
+            }
+            control.shutdown();
+            reader.await.unwrap();
+            let ScanEvent::FirmwareStatus(status) = stats.status("stopped") else {
+                unreachable!()
+            };
+            assert_eq!(status["incompatible_ble_records"], 2 * (4 - expected.len()));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirmed_plan_rearms_after_startup_or_regressed_uptime() {
+        let plan = Plan::Automatic;
+        let (mut device, mut port) = tokio::io::duplex(4096);
+        let (tx, mut rx) = mpsc::channel(32);
+        let control = ScanControl::new(true);
+        let mut stats = Stats {
+            plan: Some(plan),
+            ..Stats::default()
+        };
+        let mut reader = Box::pin(consume(&mut port, "fixture", &tx, &control, &mut stats));
+        for token in 1..=3 {
+            if token == 2 {
+                device.write_all(b"INFO - AirHound v0.3.0").await.unwrap();
+                pending(reader.as_mut()).await;
+                control.store(false, std::sync::atomic::Ordering::Relaxed);
+                pending(reader.as_mut()).await;
+                device
+                    .write_all(b" starting on m5stickc_plus2\n")
+                    .await
+                    .unwrap();
+            } else if token == 3 {
+                device
+                    .write_all(format!("{}\n", firmware_status(1, None)).as_bytes())
+                    .await
+                    .unwrap();
+            }
+            device.write_all(WIFI).await.unwrap();
+            device.write_all(b"INFO - AirHound BLE ").await.unwrap();
+            pending(reader.as_mut()).await;
+            pending(Box::pin(device.read_u8()).as_mut()).await;
+            if token == 2 {
+                assert!(control.health_message()["receiver"]["producer_identity"].is_null());
+                assert_eq!(
+                    control.health_message()["receiver"]["scan_configuration"],
+                    "ble_plan_requested"
+                );
+                control.store(true, std::sync::atomic::Ordering::Relaxed);
+                pending(reader.as_mut()).await;
+            }
+            device.write_all(b"control v1\r\n").await.unwrap();
+            pending(reader.as_mut()).await;
+            let mut command = vec![0; plan.command(token).len()];
+            device.read_exact(&mut command).await.unwrap();
+            assert_eq!(command, plan.command(token).as_bytes());
+            device
+                .write_all(format!("{}\n", plan.ack(token - 1)).as_bytes())
+                .await
+                .unwrap();
+            device.write_all(WIFI).await.unwrap();
+            device
+                .write_all(
+                    format!("{}\r\n{}\n", plan.ack(token), firmware_status(50, None)).as_bytes(),
+                )
+                .await
+                .unwrap();
+            device.write_all(WIFI).await.unwrap();
+            pending(reader.as_mut()).await;
+            let observations = std::iter::from_fn(|| rx.try_recv().ok())
+                .filter(|event| matches!(event, ScanEvent::Firmware { .. }))
+                .count();
+            assert_eq!(observations, 1);
+            assert_eq!(control.health().wifi.state, Phase::Running);
+        }
+        control.shutdown();
+        reader.await.unwrap();
+        assert_eq!(stats.boot, 2);
+        assert!(stats.pending.is_none());
     }
 
     #[tokio::test]
@@ -561,7 +1004,9 @@ mod tests {
         let lease = airhound_hostd::serial_lease::acquire(port).unwrap();
         let control = ScanControl::new(true);
         let (tx, mut rx) = mpsc::channel(16);
-        let error = scan(port, 115200, tx, control.clone()).await.unwrap_err();
+        let error = scan(port, 115200, tx, control.clone(), None)
+            .await
+            .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
         assert_eq!(
             crate::health::ReceiverFailure::from_error(&error),
@@ -784,14 +1229,6 @@ mod tests {
     #[tokio::test]
     async fn pause_keeps_transport_open_and_discards_without_replaying() {
         crate::test_support::manual_time(async {
-            async fn pending<F: std::future::Future>(mut future: std::pin::Pin<&mut F>) {
-                assert!(
-                    std::future::poll_fn(|cx| std::task::Poll::Ready(
-                        future.as_mut().poll(cx).is_pending()
-                    ))
-                    .await
-                );
-            }
             let (mut writer, mut input) = tokio::io::duplex(8192);
             let (tx, mut rx) = mpsc::channel(16);
             let control = ScanControl::new(true);

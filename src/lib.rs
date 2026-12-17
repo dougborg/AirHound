@@ -18,6 +18,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod ble_data;
+pub mod ble_plan;
 #[cfg(any(feature = "firmware", test))]
 pub mod ble_scan_control;
 #[cfg(any(feature = "m5stickc", test))]

@@ -223,8 +223,13 @@ async fn start_source(
             }
         }
         Source::FlipperMarauder { port } => crate::flipper_source::scan(port, tx, control).await,
-        Source::AirhoundSerial { port, baud } => {
-            crate::serial_source::scan(&port, baud, tx, control).await
+        Source::AirhoundSerial {
+            port,
+            baud,
+            ble_scan,
+        } => {
+            let plan = ble_scan.map(|scan| scan.plan()).transpose()?;
+            crate::serial_source::scan(&port, baud, tx, control, plan).await
         }
         Source::LinuxWifi { interface } => {
             #[cfg(target_os = "linux")]

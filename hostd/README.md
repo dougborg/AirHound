@@ -100,7 +100,9 @@ Firmware configuration and its conservative defaults are unchanged. See the
 An explicit session source `{"kind":"airhound_serial","port":"/dev/cu.example","baud":460800}`
 receives AirHound firmware observations and actual producer status through USB
 serial. The tested M5 no_std firmware uses 460800 baud; other firmware may use
-115200. Opening some USB UART bridges resets the board. Passive discovery never
+115200. Omitting `ble_scan` keeps the connection listen-only. Compatible M5
+firmware supports [automatic, fixed, rotating and coordinated BLE plans](../docs/airhound-serial-source.md#optional-m5-ble-scan-plan).
+Opening some USB UART bridges resets the board. Passive discovery never
 opens these ports; select the firmware source explicitly. Pause suspends host
 ingestion while the device continues autonomous scanning. BLE GATT host reception
 is still separate follow-up work. See the [firmware streaming contract](../docs/firmware-streaming.md).
