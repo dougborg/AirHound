@@ -2,6 +2,8 @@
 
 AirHound welcomes source-backed signature research, receiver support and improvements to the shared detection pipeline. Start with the [documentation index](docs/README.md) for the component you want to change.
 
+For agent-assisted changes, see the [worktree, review and handoff guide](AGENTS.md).
+
 ## Ways to Contribute
 
 Roughly ordered by accessibility:
