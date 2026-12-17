@@ -13,6 +13,7 @@ out of commits and CI artifacts.
 | Package macOS permission bundle | `just bundle-hostd`, `just bundle-hostd-public-api` | [Desktop setup](../hostd/README.md#build-and-run) |
 | Benchmark desktop processing without radios | `just bench-hostd` | [Methodology and results](../hostd/README.md#tests-and-performance) |
 | Profile live macOS capture | `just profile-hostd` | [Permissions and measurement limits](../hostd/README.md#tests-and-performance) |
+| Check rig lifecycle, watchdog and reconnect evidence | [hardware-lab.py](hardware-lab.py) | [Hardware lab](../docs/hardware-lab.md) |
 | Monitor firmware serial output | [monitor-firmware.py](monitor-firmware.py) | [Bring-up](../docs/m5stickc-bringup.md), [streaming](../docs/firmware-streaming.md) |
 | Check linked firmware memory layout | [check-firmware-memory.py](check-firmware-memory.py) | [Firmware memory/stack limits](../docs/m5-stream-performance.md) |
 | Capture passive Sniffle BLE packets | [sniffle-source.py](sniffle-source.py), separate GPL-3.0-only helper | [Live and replay source](../docs/sniffle-source.md) |
