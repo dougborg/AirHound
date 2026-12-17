@@ -28,6 +28,7 @@ const ACK_WAIT: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pending {
     Capability,
+    DisconnectedBeforeWrite,
     Write,
     Ack,
 }
@@ -53,6 +54,25 @@ struct Stats {
     scanning: Option<bool>,
 }
 impl Stats {
+    fn transport_error(&mut self, error: io::Error) -> io::Error {
+        if self.pending == Some(Pending::Capability) {
+            self.pending = Some(Pending::DisconnectedBeforeWrite);
+        }
+        error
+    }
+
+    fn made_progress(&self, before: u64) -> bool {
+        // Unconfirmed startup records must not reset the reconnect budget.
+        self.pending.is_none() && self.records > before
+    }
+
+    fn negotiation_failed(&self) -> bool {
+        matches!(
+            self.pending,
+            Some(Pending::Capability | Pending::Write | Pending::Ack)
+        )
+    }
+
     fn rearm(
         &mut self,
         control: &ScanControl,
@@ -97,6 +117,7 @@ impl Stats {
             status["ble_plan_state"] = json!(match self.pending {
                 None if disconnected => "disconnected",
                 Some(Pending::Capability) => "awaiting_capability",
+                Some(Pending::DisconnectedBeforeWrite) => "disconnected",
                 Some(Pending::Write) => "writing",
                 Some(Pending::Ack) => "awaiting_ack",
                 None => "acknowledged",
@@ -233,7 +254,7 @@ pub async fn scan(
                 });
                 let before = stats.records;
                 let result = consume(&mut serial, port, &tx, &control, &mut stats).await;
-                if stats.pending.is_some() {
+                if stats.negotiation_failed() {
                     if let Err(error) = result {
                         control.clear_producer_identity();
                         control.set_receiver_availability("unavailable");
@@ -242,7 +263,7 @@ pub async fn scan(
                         return Err(crate::health::ReceiverFailure::SerialTransport.wrap(error));
                     }
                 }
-                if stats.records > before {
+                if stats.made_progress(before) {
                     failures = 0;
                 }
                 result
@@ -355,13 +376,13 @@ async fn consume<R: AsyncRead + AsyncWrite + Unpin>(
             },
             _=&mut idle=>return Err(crate::health::ReceiverFailure::SerialNoRecords.wrap(io::Error::new(io::ErrorKind::TimedOut,"no AirHound firmware records for 60 seconds; check port, baud and firmware"))),
             _=tick.tick()=>{let _=tx.try_send(stats.status(if state.borrow().enabled{"receiving"}else{"paused"}));continue;},
-            result=input.read(&mut bytes)=>result?,
+            result=input.read(&mut bytes)=>result.map_err(|e|stats.transport_error(e))?,
         };
         if count == 0 {
-            return Err(io::Error::new(
+            return Err(stats.transport_error(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "AirHound serial disconnected",
-            ));
+            )));
         }
         for byte in &bytes[..count] {
             if *byte != b'\n' {
@@ -643,6 +664,37 @@ mod tests {
             .await
         );
     }
+    #[tokio::test(start_paused = true)]
+    async fn only_pre_write_disconnects_can_reconnect_during_negotiation() {
+        let (tx, _rx) = mpsc::channel(4);
+        let control = ScanControl::new(true);
+        let mut stats = Stats {
+            plan: Some(Plan::Fixed(37)),
+            ..Stats::default()
+        };
+        let (mut peer, mut port) = tokio::io::duplex(128);
+        peer.write_all(WIFI).await.unwrap();
+        drop(peer);
+        let err = consume(&mut port, "fixture", &tx, &control, &mut stats)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(!stats.negotiation_failed());
+        assert_eq!(stats.records, 1);
+        assert!(!stats.made_progress(0));
+        let (mut peer, mut port) = tokio::io::duplex(128);
+        peer.write_all(b"INFO - AirHound BLE control v1\n")
+            .await
+            .unwrap();
+        peer.shutdown().await.unwrap();
+        let err = consume(&mut port, "fixture", &tx, &control, &mut stats)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(stats.negotiation_failed());
+        assert_eq!(stats.token, 1);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn shutdown_during_open_skips_handshake() {
         let (_device, mut port) = tokio::io::duplex(64);

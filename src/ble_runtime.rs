@@ -57,9 +57,12 @@ pub async fn run<E, F: core::future::Future<Output = Result<(), E>>>(
                         }
                     }
                     let Some((next, id)) = request else { continue };
+                    let Ok(slot) = crate::psram_output::pool().reserve_ble_ack() else {
+                        continue;
+                    };
                     plan = next;
                     index = 0;
-                    Some(id)
+                    Some((id, slot))
                 }
             }
         };
@@ -87,9 +90,13 @@ pub async fn run<E, F: core::future::Future<Output = Result<(), E>>>(
             }
             _ => Instant::MAX,
         };
-        if let Some(id) = ack {
-            let line = plan.ack(id);
-            log::info!("{}", line.trim_start_matches("INFO - "));
+        if let Some((id, slot)) = ack {
+            if slot
+                .commit_ble_ack(plan, id, Instant::now().as_micros())
+                .is_err()
+            {
+                return;
+            }
         }
     }
 }
