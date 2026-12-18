@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.4.0](https://github.com/dougborg/AirHound/compare/airhound-v0.3.0...airhound-v0.4.0) (2026-12-18)
+
+
+### Features
+
+* **m5:** select, rotate and coordinate BLE channels at runtime ([7a7000c](https://github.com/dougborg/AirHound/commit/7a7000c1251546aba097ac7c9eb956837e060db2))
+* **m5:** support opt-in fixed BLE scan channels with explicit configuration metadata ([65dbb92](https://github.com/dougborg/AirHound/commit/65dbb9237c523099a043eee73061c17f7a28e1e2))
+* **macos:** edit M5 BLE scan plans in receiver settings ([432a1a9](https://github.com/dougborg/AirHound/commit/432a1a9befdc9eeba9c3202296b111d45ae348b0))
+* **session:** show planned BLE coverage in validation and macOS ([e425dd1](https://github.com/dougborg/AirHound/commit/e425dd1498c459e75d0ea25acdb5269cf300350b))
+
+
+### Bug Fixes
+
+* **hostd:** absorb bounded recording bursts and preserve overflow evidence ([07bd3f8](https://github.com/dougborg/AirHound/commit/07bd3f80cc9bec66dfb34c69db5b99d0b9b026e2))
+* **hostd:** advertise session source kinds and serial BLE scan modes ([6e528e7](https://github.com/dougborg/AirHound/commit/6e528e7738c62d747367b2c59abb83c0fc69d720))
+* **m5:** reserve BLE replies and bound pre-command serial reconnects ([5023b39](https://github.com/dougborg/AirHound/commit/5023b39f95634e28673b4ada6726a7c2819741ef))
+* **m5:** reserve more startup stack for experimental BLE channel selection ([e90df2d](https://github.com/dougborg/AirHound/commit/e90df2d452b81cf4f3b17f6113ca1711045ca07d))
+* **m5:** retain BLE retune stages and controller status across reports ([0fd7403](https://github.com/dougborg/AirHound/commit/0fd7403d698a2b9072fc395109ba7189d82b11c0))
+* **macos:** scope BLE modes, validation and coordinated identity to backend state ([4017fd8](https://github.com/dougborg/AirHound/commit/4017fd87221c21fd01b23009c6767763f5dacf46))
+* **storage:** use stable atomic try_update for byte reservations ([f79e46e](https://github.com/dougborg/AirHound/commit/f79e46e3a4eb900e1ee38edade073a7de5ae9b58))
+* **tui:** invalidate session previews on backend replacement ([a0a44e2](https://github.com/dougborg/AirHound/commit/a0a44e2302bde2a2d17f63bf2d4e3b6c952bc2e7))
+
 ## [0.3.0](https://github.com/dougborg/AirHound/compare/airhound-v0.2.0...airhound-v0.3.0) (2026-12-15)
 
 
